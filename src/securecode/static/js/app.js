@@ -387,7 +387,7 @@
     const form = document.getElementById('evaluatorForm');
     const repoInput = document.getElementById('repoInput');
     const branchInput = document.getElementById('branchInput');
-    const chips = document.querySelectorAll('.chip-btn');
+    const chips = document.querySelectorAll('.chip-btn[data-repo]');
     const btnSubmit = document.getElementById('btnSubmitEval');
     const btnCancel = document.getElementById('btnCancelEval');
     if (!form) return;
@@ -749,6 +749,9 @@
     }
 
     document.getElementById('jsonPayloadBody').textContent = JSON.stringify(data, null, 2);
+    const jsonButton = document.getElementById('btnDownloadEvaluationJson');
+    jsonButton.hidden = !state.csrfToken || !data.evaluation_id;
+    jsonButton.dataset.evaluationId = data.evaluation_id || '';
 
     container.classList.add('active');
     container.focus({ preventScroll: true });
@@ -766,47 +769,32 @@
     const source = document.getElementById('verificationSource');
     if (!summary || !checks || !source) return;
 
-    const evidence = data.evidence || {};
-    const isGH001 = data.control_id === 'GH-001';
-    const isGH003 = data.control_id === 'GH-003';
-    const asBoolean = (value) => value === true ? 'Sí' : value === false ? 'No' : 'No disponible';
     const resultLabel = data.status === 'PASS' ? 'Cumple' : data.status === 'FAIL' ? 'No cumple' : 'No verificable';
-    const checkRow = (label, expected, observed, passed) => `
+    const checkRow = (label, expected, observed, passed, explanation) => `
       <div class="verification-check ${passed === true ? 'pass' : passed === false ? 'fail' : 'unknown'}">
         <span class="verification-check-icon">${passed === true ? '✓' : passed === false ? '!' : '?'}</span>
         <div>
           <span class="verification-check-label">${escapeHTML(label)}</span>
-          <span class="verification-check-detail"><b>Política:</b> ${escapeHTML(expected)} <span aria-hidden="true">·</span> <b>Encontrado:</b> ${escapeHTML(observed)}</span>
+          <span class="verification-check-outcome">${passed === true ? 'Cumple' : passed === false ? 'No cumple' : 'No se pudo determinar'}</span>
+          <span class="verification-check-detail"><b>Se esperaba:</b> ${escapeHTML(expected)}<br><b>Se encontró:</b> ${escapeHTML(observed)}</span>
+          <span class="verification-check-reason">${escapeHTML(explanation || '')}</span>
         </div>
       </div>`;
 
     source.textContent = `Fuente: ${data.source?.type || 'GitHub'} · evidencia consultada ${new Date(data.collected_at).toLocaleString()}`;
 
-    if (isGH001) {
-      const approvals = evidence.required_review_approvals;
-      const stale = evidence.dismiss_stale_reviews;
-      summary.textContent = `${resultLabel}: se contrastó la política de revisiones de la rama ${data.source.branch}.`;
-      checks.innerHTML = [
-        checkRow('Aprobaciones requeridas', 'al menos 2', approvals ?? 'No disponible', typeof approvals === 'number' ? approvals >= 2 : null),
-        checkRow('Revisiones obsoletas', 'se descartan al incorporar cambios nuevos', asBoolean(stale), typeof stale === 'boolean' ? stale === true : null)
-      ].join('');
-    } else if (isGH003) {
-      const signatures = evidence.required_signatures_enabled;
-      const branch = evidence.branch || data.source.branch || 'No disponible';
-      summary.textContent = `${resultLabel}: se verificó que GitHub exija commits firmados en la rama auditada.`;
-      checks.innerHTML = [
-        checkRow('Rama auditada', 'una rama observable', branch, Boolean(evidence.branch)),
-        checkRow('Firmas de commits exigidas', 'activas', asBoolean(signatures), typeof signatures === 'boolean' ? signatures === true : null)
-      ].join('');
-    } else {
-      const protectedBranch = evidence.protection_enabled;
-      const defaultBranch = evidence.default_branch || data.source.branch || 'No disponible';
-      summary.textContent = `${resultLabel}: se verificó que la rama predeterminada del repositorio tenga una protección activa.`;
-      checks.innerHTML = [
-        checkRow('Rama predeterminada detectada', 'una rama observable', defaultBranch, Boolean(evidence.default_branch)),
-        checkRow('Protección de rama', 'activa', asBoolean(protectedBranch), typeof protectedBranch === 'boolean' ? protectedBranch === true : null)
-      ].join('');
-    }
+    const explanation = data.explanation || {};
+    const conditions = Array.isArray(explanation.conditions) ? explanation.conditions : [];
+    const historicalNote = explanation.rule?.definition_source === 'current_catalog'
+      ? ' Las condiciones siguientes usan el catálogo actual como referencia; no prueban la regla histórica.' : '';
+    summary.textContent = `${resultLabel}: comparación de la regla con los valores observados.${historicalNote}`;
+    checks.innerHTML = conditions.length ? conditions.map(condition => checkRow(
+      condition.label || condition.field || 'Condición',
+      condition.expected_display || formatExplanationValue(condition.expected),
+      condition.observed_display || formatExplanationValue(condition.observed),
+      condition.status === 'PASS' ? true : condition.status === 'FAIL' ? false : null,
+      condition.explanation
+    )).join('') : '<p class="explanation-empty">No se pudieron reconstruir las condiciones de la regla.</p>';
   }
 
   function formatExplanationValue(value) {
@@ -827,29 +815,27 @@
     panel.hidden = false;
 
     const summary = explanation.summary || {};
+    const assessment = explanation.assessment || {};
+    const counts = assessment.condition_counts || {};
+    document.getElementById('explanationContext').textContent = `${data.control_id} · ${data.source?.repository || 'Repositorio no disponible'} · Rama: ${data.source?.branch || 'No disponible'}`;
+    document.getElementById('explanationScope').textContent = assessment.scope || 'No disponible';
+    document.getElementById('explanationEvidenceDescription').textContent = assessment.evidence_description || 'No disponible';
+    document.getElementById('explanationLimitations').textContent = assessment.limitations || 'No disponible';
+    const total = counts.total ?? 0;
+    document.getElementById('explanationCounts').textContent = `${total} ${total === 1 ? 'condición' : 'condiciones'}: ${counts.PASS ?? 0} cumplen, ${counts.FAIL ?? 0} no cumplen, ${counts.UNKNOWN ?? 0} sin determinar`;
+    const unknownDetail = document.getElementById('explanationUnknownDetail');
+    unknownDetail.textContent = assessment.unknown_detail || '';
+    unknownDetail.hidden = !assessment.unknown_detail;
     const reconstruction = explanation.reconstruction || {};
     const warnings = Array.isArray(reconstruction.warnings) ? reconstruction.warnings : [];
-    const explanationText = [summary.reason, summary.note, ...warnings].filter(Boolean).join(' ');
-    document.getElementById('explanationStatus').textContent = summary.status || data.status || 'UNKNOWN';
+    const explanationText = [summary.note, ...warnings].filter(Boolean).join(' ');
+    const statusElement = document.getElementById('explanationStatus');
+    statusElement.textContent = summary.status || data.status || 'UNKNOWN';
+    statusElement.dataset.status = String(summary.status || data.status || 'UNKNOWN').toLowerCase();
     document.getElementById('explanationSummary').textContent = explanationText || 'No se pudo construir la explicación del dictamen.';
 
-    const conditions = Array.isArray(explanation.conditions) ? explanation.conditions : [];
-    const conditionsEl = document.getElementById('explanationConditions');
-    if (conditions.length) {
-      conditionsEl.innerHTML = conditions.map(condition => `
-        <article class="explanation-condition ${escapeHTML(String(condition.status || 'unknown').toLowerCase())}">
-          <span class="explanation-condition-status">${escapeHTML(condition.status || 'UNKNOWN')}</span>
-          <div>
-            <strong>${escapeHTML(condition.label || condition.field || 'Condición')}</strong>
-            <p>${escapeHTML(condition.explanation || '')}</p>
-            <p class="explanation-condition-values">Política: ${escapeHTML(condition.expected_display || formatExplanationValue(condition.expected))} <span aria-hidden="true">·</span> Encontrado: ${escapeHTML(condition.observed_display || formatExplanationValue(condition.observed))}</p>
-          </div>
-        </article>`).join('');
-    } else {
-      conditionsEl.innerHTML = '<p class="explanation-empty">El catálogo de reglas no estuvo disponible para reconstruir las condiciones evaluadas.</p>';
-    }
-
     const rule = explanation.rule || {};
+    document.getElementById('explanationRuleLabel').textContent = rule.historical_snapshot ? 'Regla aplicada a esta evaluación' : 'Regla del catálogo actual (referencia)';
     document.getElementById('explanationRuleExpression').textContent = rule.expression || 'No informada';
 
     const traceability = explanation.normative_traceability || {};
@@ -910,6 +896,18 @@
     }
   }
 
+  function downloadEvaluationJson() {
+    const button = document.getElementById('btnDownloadEvaluationJson');
+    if (!state.csrfToken || !button?.dataset.evaluationId) return;
+    const contents = document.getElementById('jsonPayloadBody').textContent;
+    const url = URL.createObjectURL(new Blob([contents], { type: 'application/json;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `securecode-evaluacion-${button.dataset.evaluationId.replace(/[^a-zA-Z0-9-]/g, '')}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function renderServiceUnavailable(message) {
     const container = document.getElementById('resultContainer');
     const banner = document.getElementById('resultBanner');
@@ -932,6 +930,7 @@
     document.getElementById('explanationPanel')?.setAttribute('hidden', '');
     const pdfButton = document.getElementById('btnDownloadEvaluationPdf');
     if (pdfButton) pdfButton.hidden = true;
+    document.getElementById('btnDownloadEvaluationJson').hidden = true;
 
     container.classList.add('active');
     container.scrollIntoView({ behavior: 'smooth' });
@@ -947,6 +946,7 @@
     updateHistoryAccess();
     document.getElementById('btnExportHistory')?.addEventListener('click', exportHistoryCSV);
     document.getElementById('btnDownloadEvaluationPdf')?.addEventListener('click', downloadEvaluationPdf);
+    document.getElementById('btnDownloadEvaluationJson')?.addEventListener('click', downloadEvaluationJson);
   }
 
   function addHistoryEntry(data) {
@@ -1009,6 +1009,10 @@
     const container = document.getElementById('resultContainer');
     const banner = document.getElementById('resultBanner');
     if (!container || !banner) return;
+    document.getElementById('btnDownloadEvaluationPdf').hidden = true;
+    document.getElementById('btnDownloadEvaluationJson').hidden = true;
+    document.getElementById('explanationPanel').hidden = true;
+    document.getElementById('jsonPayloadBody').textContent = 'Cargando resultado...';
     banner.className = 'result-banner unknown';
     document.getElementById('resultBannerIcon').textContent = '…';
     document.getElementById('resultBannerTitle').textContent = 'Cargando auditoría anterior';
@@ -2461,6 +2465,7 @@
     document.getElementById('resEvaluationId').textContent = '—';
     document.getElementById('resultHashText').textContent = '—';
     document.getElementById('jsonPayloadBody').textContent = 'La evidencia estructurada aparecerá aquí después de una evaluación.';
+    document.getElementById('btnDownloadEvaluationJson').hidden = true;
   }
 
   function clearAuthenticatedSession() {

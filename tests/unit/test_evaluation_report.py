@@ -44,5 +44,7 @@ def test_evaluation_pdf_has_valid_structure_and_explainable_sections():
     assert "GH-001" in text
     assert "CM-3" in text
     assert "Condiciones contrastadas" in text
+    assert "Alcance y evidencia evaluada" in text
+    assert "Origen de la definicion" in text
     assert "Recomendaciones" in text
     assert "no certifica" in text.lower()

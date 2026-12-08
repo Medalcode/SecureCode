@@ -41,6 +41,17 @@ _FIELD_REMEDIATION = {
     "required_signatures_enabled": "Activa la opción que exige commits firmados para la rama evaluada.",
 }
 
+_CONTROL_SCOPE = {
+    "GH-001": "Contrasta el mínimo de aprobaciones y el descarte de aprobaciones obsoletas en la rama solicitada.",
+    "GH-002": "Comprueba si GitHub informa protección activa para la rama predeterminada; no determina si se bloquean todos los cambios directos.",
+    "GH-003": "Comprueba si GitHub informa que la rama solicitada exige commits firmados; no verifica cada firma individual.",
+}
+_CONTROL_EVIDENCE = {
+    "GH-001": "Cantidad de aprobaciones requeridas y estado del descarte de aprobaciones obsoletas.",
+    "GH-002": "Nombre de la rama predeterminada y estado observable de su protección.",
+    "GH-003": "Rama consultada y estado observable de la exigencia de firmas en commits.",
+}
+
 
 def _status(value: EvaluationStatus | str) -> EvaluationStatus:
     if isinstance(value, EvaluationStatus):
@@ -75,16 +86,20 @@ def _display_value(value: Any) -> str:
 
 
 def _expected_value(condition: Condition) -> str:
-    return f"{condition.operator} {json.dumps(condition.value, ensure_ascii=False)}"
+    if condition.operator == "GTE":
+        return f"Al menos {_display_value(condition.value)}"
+    if condition.operator == "EQ":
+        return _display_value(condition.value)
+    return f"{condition.operator} {_display_value(condition.value)}"
 
 
 def _condition_reason(condition: Condition, observed: Any, result: EvaluationStatus) -> str:
     expected = _expected_value(condition)
     if result == EvaluationStatus.PASS:
-        return f"El valor observado ({_display_value(observed)}) cumple la condición {expected}."
+        return f"El valor observado ({_display_value(observed)}) cumple el criterio: {expected}."
     if result == EvaluationStatus.FAIL:
-        return f"El valor observado ({_display_value(observed)}) incumple la condición {expected}."
-    return f"No es posible aplicar la condición {expected} porque el valor observado es nulo o no interpretable."
+        return f"El valor observado ({_display_value(observed)}) no cumple el criterio: {expected}."
+    return f"No es posible aplicar el criterio ({expected}) porque el valor observado no está disponible o no es interpretable."
 
 
 def _recommendations(status: EvaluationStatus, results: list[dict[str, Any]]) -> list[str]:
@@ -192,7 +207,7 @@ def build_result_explanation(
         failed_labels = [
             item["label"] for item in condition_results if item["status"] == EvaluationStatus.FAIL.name
         ]
-        reason = str(metadata.get("fail", "Al menos una condición determinante se incumple."))
+        reason = "Al menos una condición determinante se incumple con la evidencia disponible."
         if failed_labels:
             reason = f"{reason} Condiciones incumplidas: {', '.join(failed_labels)}."
     else:
@@ -216,7 +231,29 @@ def build_result_explanation(
             "No modificar el dictamen histórico; investiga la inconsistencia entre la evidencia reconstruida y el resultado almacenado antes de nuevas evaluaciones.",
         )
 
+    counts = {code: sum(item["status"] == code for item in condition_results) for code in ("PASS", "FAIL", "UNKNOWN")}
+    snapshot_source = "historical_snapshot" if rule_snapshot is not None and rule is not None else (
+        "current_catalog" if rule is not None else "unavailable"
+    )
+    evidence_fields = asdict(evidence)
+
     return {
+        "report_schema_version": "1.0",
+        "assessment": {
+            "control_id": control_id,
+            "control_name": str(metadata.get("name", control_id)),
+            "scope": _CONTROL_SCOPE.get(control_id, "Alcance no disponible para este control."),
+            "evidence_description": _CONTROL_EVIDENCE.get(control_id, str(metadata.get("evidence", ""))),
+            "limitations": str(metadata.get("limitations", "")),
+            "source": "GitHub API; evidencia normalizada y almacenada por SecureCode",
+            "condition_counts": {"total": len(condition_results), **counts},
+            "unavailable_fields": [field for field, value in evidence_fields.items() if value is None or value == ""],
+            "unknown_detail": (
+                "La evidencia almacenada no identifica la causa exacta de los datos no observables; "
+                "revisar acceso, permisos y disponibilidad de GitHub."
+                if stored_status == EvaluationStatus.UNKNOWN else None
+            ),
+        },
         "summary": {
             "status": stored_status.name,
             "reason": reason,
@@ -231,10 +268,11 @@ def build_result_explanation(
             "allowlisted_fields": list(rule.allowlisted_fields) if rule else [],
             "loaded_from_catalog": rule is not None and rule_snapshot is None,
             "historical_snapshot": rule is not None and rule_snapshot is not None,
+            "definition_source": snapshot_source,
         },
         "conditions": condition_results,
         "evidence": {
-            "fields": asdict(evidence),
+            "fields": evidence_fields,
             "stored_hash": evidence_hash,
             "recomputed_hash": recomputed_hash,
             "integrity_valid": integrity_valid,

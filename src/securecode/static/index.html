@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261122-public-system">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261207-detailed-reports">
 </head>
 <body>
 
@@ -232,37 +232,47 @@
                 </svg>
               </div>
               <div>
-                <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 2px;">Acción sugerida:</div>
+                <div style="font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 2px;">Conclusión:</div>
                 <div class="action-text" id="resultActionText">Sin acción correctiva requerida. La configuración actual satisface los controles canónicos.</div>
               </div>
             </div>
 
-            <!-- Explicación legible de los criterios y valores observados -->
-            <section class="verification-breakdown" aria-labelledby="verificationBreakdownTitle">
-              <div class="verification-breakdown-heading">
-                <div>
-                  <span class="section-kicker">Desglose de verificación</span>
-                  <h2 id="verificationBreakdownTitle">Criterios contrastados</h2>
-                </div>
-                <span class="verification-source" id="verificationSource">Fuente: API REST de GitHub</span>
-              </div>
-              <p class="verification-summary" id="verificationSummary">Preparando el detalle de la evidencia...</p>
-              <div class="verification-checks" id="verificationChecks"></div>
-            </section>
-
             <section class="explanation-panel" id="explanationPanel" aria-labelledby="explanationTitle" hidden>
               <div class="explanation-heading">
                 <div>
-                  <span class="section-kicker">Resultado explicable</span>
-                  <h2 id="explanationTitle">Por qué se emitió este dictamen</h2>
+                  <span class="section-kicker">Informe de evaluación</span>
+                  <h2 id="explanationTitle">Qué se revisó y qué se encontró</h2>
                 </div>
                 <span class="explanation-status" id="explanationStatus">PASS</span>
               </div>
+              <p class="assessment-context" id="explanationContext"></p>
               <p class="explanation-summary" id="explanationSummary"></p>
-              <div class="explanation-conditions" id="explanationConditions"></div>
+              <div class="assessment-overview">
+                <div><span class="detail-label">Qué se evaluó</span><span class="detail-value" id="explanationScope"></span></div>
+                <div><span class="detail-label">Resumen de condiciones</span><span class="detail-value" id="explanationCounts"></span></div>
+              </div>
+              <p class="explanation-summary" id="explanationUnknownDetail" hidden></p>
+              <section class="verification-breakdown" aria-labelledby="verificationBreakdownTitle">
+                <div class="verification-breakdown-heading">
+                  <div><span class="section-kicker">Detalle por condición</span><h3 id="verificationBreakdownTitle">Criterios y evidencia</h3></div>
+                  <span class="verification-source" id="verificationSource">Fuente: API REST de GitHub</span>
+                </div>
+                <p class="verification-summary" id="verificationSummary"></p>
+                <div class="verification-checks" id="verificationChecks"></div>
+              </section>
+              <div class="explanation-recommendations">
+                <span class="detail-label">Qué hacer ahora</span>
+                <ul id="explanationRecommendations"></ul>
+              </div>
+              <div class="assessment-overview">
+                <div><span class="detail-label">Evidencia utilizada</span><span class="detail-value" id="explanationEvidenceDescription"></span></div>
+                <div><span class="detail-label">Límites de esta evaluación</span><span class="detail-value" id="explanationLimitations"></span></div>
+              </div>
+              <details class="explanation-technical">
+              <summary>Regla, integridad y referencia normativa</summary>
               <div class="explanation-meta">
                 <div>
-                  <span class="detail-label">Regla exacta</span>
+                  <span class="detail-label" id="explanationRuleLabel">Regla utilizada</span>
                   <code id="explanationRuleExpression"></code>
                 </div>
                 <div>
@@ -274,11 +284,8 @@
                   <span class="detail-value" id="explanationIntegrity"></span>
                 </div>
               </div>
-              <div class="explanation-recommendations">
-                <span class="detail-label">Recomendaciones</span>
-                <ul id="explanationRecommendations"></ul>
-              </div>
               <p class="scope-warning compact-warning" id="explanationDisclaimer"></p>
+              </details>
             </section>
 
             <!-- Grilla de detalles técnicos -->
@@ -296,7 +303,7 @@
                 <span class="detail-value" id="resRepository">Aún no se ha realizado una evaluación</span>
               </div>
               <div class="detail-item">
-                <span class="detail-label">Fecha de Evaluación (UTC)</span>
+                <span class="detail-label">Fecha de evaluación (hora local)</span>
                 <span class="detail-value" id="resEvaluatedAt">2026-11-01 04:30:00</span>
               </div>
               <div class="detail-item">
@@ -331,12 +338,13 @@
 
             <!-- Visor de Evidencia JSON Raw -->
             <details class="json-accordion">
-              <summary class="json-summary">Ver Evidencia JSON Estructurada (Normalizada y verificable)</summary>
+              <summary class="json-summary">Ver resultado completo en JSON</summary>
               <pre class="json-body json-placeholder" id="jsonPayloadBody">La evidencia estructurada aparecerá aquí después de una evaluación.</pre>
             </details>
 
             <div class="result-footer-actions">
               <button type="button" class="chip-btn" id="btnDownloadEvaluationPdf" hidden>Descargar informe PDF</button>
+              <button type="button" class="chip-btn" id="btnDownloadEvaluationJson" hidden>Descargar resultado JSON</button>
               <button type="button" class="chip-btn" id="btnResetResult" style="padding: 8px 16px; font-size: 12px;">Nueva Evaluación</button>
             </div>
           </div>
@@ -891,6 +899,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261122-public-system"></script>
+  <script src="/static/js/app.js?v=20261207-detailed-reports"></script>
 </body>
 </html>

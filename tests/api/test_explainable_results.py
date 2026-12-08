@@ -64,6 +64,8 @@ def test_evaluation_detail_includes_explanation(mock_repository_factory):
     assert response.status_code == 200
     explanation = response.json()["explanation"]
     assert explanation["summary"]["status"] == "PASS"
+    assert explanation["assessment"]["condition_counts"]["total"] == 2
+    assert explanation["assessment"]["control_id"] == "GH-001"
     assert [condition["status"] for condition in explanation["conditions"]] == ["PASS", "PASS"]
     assert explanation["evidence"]["integrity_valid"] is True
     assert explanation["normative_traceability"]["controls"][0]["id"] == "CM-3"

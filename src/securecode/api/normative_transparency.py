@@ -27,7 +27,7 @@ CONTROL_METADATA: dict[str, dict[str, object]] = {
     },
     "GH-002": {
         "name": "Protección de la rama principal",
-        "objective": "Verificar que la rama por defecto del repositorio tenga protección activa y no pueda recibir cambios directos sin control.",
+        "objective": "Verificar si la rama por defecto del repositorio presenta protección de rama activa en GitHub.",
         "rule_plain": "La protección de la rama principal debe estar activa.",
         "nist": "CM-5 Access Restrictions for Change y CM-5(1) Automated Access Enforcement and Audit Records. Correspondencia parcial: no se validan políticas organizacionales ni registros de auditoría.",
         "evidence": "default_branch como localizador y protection_enabled como estado observable de la protección de la rama por defecto.",
