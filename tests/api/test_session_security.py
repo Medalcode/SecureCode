@@ -218,3 +218,38 @@ def test_browser_session_rejects_untrusted_forwarded_origin(session_client, monk
         headers={"Origin": "https://securecode.example", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "securecode.example"},
     )
     assert login.status_code == 403
+
+
+def test_configured_https_origin_works_through_http_ingress_and_keeps_csrf(session_client, monkeypatch):
+    _, _, admin, _ = session_client
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://securecode.example")
+    monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+    client = TestClient(app, base_url="http://securecode.example")
+    login = client.post("/api/v1/auth/session", data={"username": admin.username, "password": "AdminSession#2026"},
+                        headers={"Origin": "https://securecode.example"})
+    assert login.status_code == 200
+    assert client.get("/api/v1/auth/me").json()["role"] == "platform_admin"
+    assert client.get("/api/v1/admin/users").status_code == 200
+    assert client.post("/api/v1/auth/logout", headers={"Origin": "https://securecode.example"}).status_code == 403
+    assert client.post("/api/v1/auth/logout", headers={"Origin": "https://evil.example", "X-CSRF-Token": login.json()["csrf_token"]}).status_code == 403
+    assert client.post("/api/v1/auth/logout", headers={"Origin": "https://securecode.example", "X-CSRF-Token": login.json()["csrf_token"]}).status_code == 204
+
+
+def test_configured_origin_rejects_unrelated_host_and_spoofed_headers(session_client, monkeypatch):
+    _, _, admin, _ = session_client
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://securecode.example")
+    monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+    client = TestClient(app, base_url="http://attacker.example")
+    response = client.post("/api/v1/auth/session", data={"username": admin.username, "password": "AdminSession#2026"},
+                           headers={"Origin": "https://securecode.example", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "securecode.example"})
+    assert response.status_code == 403
+
+
+def test_configured_origin_rejects_wrong_port(session_client, monkeypatch):
+    _, _, admin, _ = session_client
+    monkeypatch.setenv("PUBLIC_APP_URL", "https://securecode.example")
+    monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+    client = TestClient(app, base_url="http://securecode.example")
+    response = client.post("/api/v1/auth/session", data={"username": admin.username, "password": "AdminSession#2026"},
+                           headers={"Origin": "https://securecode.example:444"})
+    assert response.status_code == 403
