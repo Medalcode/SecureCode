@@ -1,5 +1,19 @@
 from securecode.api.normative_transparency import SCOPE_WARNING
 from securecode.application.result_explanation import build_result_explanation
+
+
+def test_historical_snapshot_drives_explanation():
+    from securecode.models.gh001 import GH001Evidence
+    evidence = GH001Evidence(required_review_approvals=2, dismiss_stale_reviews=True)
+    snapshot = {"rule_id": "GH-001-RULE", "control_id": "GH-001", "version": 9,
+                "allowlisted_fields": ["required_review_approvals"],
+                "condition": {"field": "required_review_approvals", "operator": "GTE", "value": 3}}
+    result = build_result_explanation(control_id="GH-001", rule_id="GH-001-RULE", rule_version=9,
+                                      status="FAIL", evidence=evidence, evidence_hash=evidence.canonical_hash(),
+                                      rule_snapshot=snapshot)
+    assert result["reconstruction"]["computed_status"] == "FAIL"
+    assert result["conditions"][0]["expected"] == 3
+    assert result["rule"]["historical_snapshot"] is True
 from securecode.engine.types import EvaluationStatus
 from securecode.models.gh001 import GH001Evidence
 from securecode.models.gh003 import GH003Evidence
@@ -44,7 +58,7 @@ def test_gh001_fail_explains_each_violation_and_recommends_remediation():
     assert [condition["status"] for condition in explanation["conditions"]] == ["FAIL", "FAIL"]
     assert "aprobaciones" in explanation["summary"]["reason"].lower()
     recommendations = " ".join(explanation["recommendations"]).lower()
-    assert "dos aprobaciones" in recommendations
+    assert "aprobaciones requeridas" in recommendations
     assert "descarte automático" in recommendations
 
 

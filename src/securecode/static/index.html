@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261121-explainable-results">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261122-public-system">
 </head>
 <body>
 
@@ -152,9 +152,9 @@
         <!-- ================= VISTA 1: EVALUADOR DE CONTROLES (CORE) ================= -->
         <section class="view-panel active" id="view-evaluator">
           <div class="evaluator-hero">
-            <span class="eyebrow">SecureCode Trust Console</span>
-            <h1>Confianza verificable<br><em>para cada cambio.</em></h1>
-            <p>Convierte las políticas de tu repositorio en evidencia técnica, dictámenes reproducibles y una trazabilidad que tu equipo puede comprobar.</p>
+            <span class="eyebrow">Consola de evidencia · Adaptador GitHub activo</span>
+            <h1>Confianza verificable<br><em>para cada decisión.</em></h1>
+            <p>Convierte políticas técnicas en evidencia, dictámenes reproducibles y trazabilidad. GitHub es la integración activa; los controles se diseñan para evolucionar mediante adaptadores validados.</p>
             <div class="hero-signals" aria-label="Resumen de capacidades">
               <span><b id="activeControlsCount">03</b> controles activos</span>
               <span><b>SHA-256</b> evidencia sellada</span>
@@ -165,30 +165,37 @@
           <!-- Formulario de Evaluación -->
           <div class="eval-card">
             <div class="eval-card-intro">
-              <span class="section-kicker">Iniciar verificación</span>
-              <p>Selecciona un control y el repositorio que quieres contrastar contra su política.</p>
+              <div><span class="section-kicker">Evaluar en 3 pasos</span><h2>Comprueba una política sin perderte en el proceso.</h2></div>
+              <p>Elige qué quieres comprobar, indica el repositorio y revisa el dictamen con su evidencia.</p>
             </div>
+            <ol class="evaluation-steps" aria-label="Progreso de la evaluación">
+              <li data-evaluation-step="control"><span>1</span><div><strong>Elige un control</strong><small>Define la política a contrastar.</small></div></li>
+              <li data-evaluation-step="repository"><span>2</span><div><strong>Indica el repositorio</strong><small>Usa su nombre o URL de GitHub.</small></div></li>
+              <li data-evaluation-step="review"><span>3</span><div><strong>Evalúa y revisa</strong><small>Recibe un dictamen explicable.</small></div></li>
+            </ol>
             <div class="control-selector" id="controlSelector" role="radiogroup" aria-label="Control canónico a evaluar"></div>
             <p class="control-help" id="evaluatorControlHelp">GH-001 contrasta revisiones aprobadas y el descarte de revisiones obsoletas para la rama indicada.</p>
 
             <form id="evaluatorForm">
               <div class="form-grid">
                 <div class="input-group">
-                  <label for="repoInput">Repositorio de Código (owner/repo)</label>
+                  <label for="repoInput">Repositorio de GitHub</label>
                   <input type="text" id="repoInput" class="input-control" placeholder="owner/repo o https://github.com/owner/repo" required autocomplete="off" aria-describedby="repoInputHelp">
-                  <span class="input-help" id="repoInputHelp">Acepta <code>owner/repo</code> o una URL completa de GitHub.</span>
+                  <span class="input-help" id="repoInputHelp">Pega <code>owner/repo</code> o la URL completa. No ingreses tokens ni credenciales.</span>
                 </div>
 
                 <div class="input-group" id="branchInputGroup">
-                  <label for="branchInput">Rama a Auditar (branch)</label>
+                  <label for="branchInput">Rama a revisar</label>
                   <input type="text" id="branchInput" class="input-control" placeholder="main" value="main" autocomplete="off" aria-describedby="branchInputHelp">
-                  <span class="input-help" id="branchInputHelp">Se valida el formato de referencia de GitHub antes de consultar la API.</span>
+                  <span class="input-help" id="branchInputHelp">Solo se solicita cuando el control necesita una rama concreta.</span>
                 </div>
               </div>
+              <details class="evaluation-disclosure"><summary>¿Qué hará SecureCode?</summary><p>Consultará únicamente la configuración observable necesaria para el control seleccionado. El resultado identifica el criterio, la evidencia encontrada y sus límites.</p></details>
 
               <div class="card-actions">
                 <div>
-                  <span style="font-size: 11px; color: var(--text-faint);" id="evaluatorAccessNotice">Inicia sesión para ejecutar una evaluación y guardar evidencia.</span>
+                  <span class="evaluation-progress" id="evaluationProgress">Paso 1 de 3 · Elige un control para continuar.</span>
+                  <span class="evaluation-access" id="evaluatorAccessNotice">Inicia sesión para ejecutar una evaluación y guardar evidencia.</span>
                   <p class="form-feedback" id="evaluatorFeedback" role="status" aria-live="polite"></p>
                 </div>
                 <button type="button" class="chip-btn" id="btnCancelEval" hidden>Cancelar</button>
@@ -196,14 +203,14 @@
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <polygon points="5 3 19 12 5 21 5 3"></polygon>
                   </svg>
-                  <span>Ejecutar Evaluación Determinista</span>
+                  <span>Evaluar repositorio</span>
                 </button>
               </div>
             </form>
           </div>
 
           <!-- Tarjeta de Resultados Triestado (Conforme, No Conforme, Desconocido) -->
-          <div class="result-container" id="resultContainer">
+          <div class="result-container" id="resultContainer" tabindex="-1">
             <div class="result-banner pass" id="resultBanner">
               <div class="banner-left">
                 <div class="banner-icon" id="resultBannerIcon">✓</div>
@@ -774,12 +781,6 @@
             </div>
             <div class="admin-filter-row" aria-label="Filtros de usuarios"><input class="input-control" id="adminUserSearch" type="search" placeholder="Buscar por correo" autocomplete="off"><select class="input-control" id="adminRoleFilter"><option value="">Todos los roles</option><option value="platform_admin">Platform Admin</option></select><select class="input-control" id="adminStatusFilter"><option value="">Todos los estados</option><option value="active">Activos</option><option value="inactive">Desactivados</option></select><span class="admin-helper" id="adminUserCount"></span></div>
             <table class="modern-table"><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Última actividad</th><th>Acciones</th></tr></thead><tbody id="adminUsersBody"></tbody></table>
-            <section class="repository-scope-panel" id="repositoryAuthorizationManagement" hidden>
-              <div><span class="section-kicker">Alcance de repositorios</span><h2>Autorizaciones por cuenta</h2><p>Los auditores sólo pueden evaluar repositorios activos asignados aquí. Los administradores conservan acceso operativo a la plataforma.</p></div>
-              <form id="repositoryAuthorizationForm" class="repository-authorization-form" novalidate><select class="input-control" id="authorizationUserId" required></select><input class="input-control" id="authorizationRepository" placeholder="owner/repo" maxlength="201" required><button class="btn-primary" type="submit">Autorizar repositorio</button></form>
-              <div class="admin-feedback" id="repositoryAuthorizationFeedback" role="status" aria-live="polite"></div>
-              <table class="modern-table"><thead><tr><th>Cuenta</th><th>Repositorio</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="repositoryAuthorizationsBody"></tbody></table>
-            </section>
           </div>
           <div class="data-table-wrapper" id="adminAuditTrail" hidden>
             <div class="data-table-header"><div><div class="data-table-title">Trazabilidad administrativa</div><div class="admin-helper">Eventos de ciclo de vida de cuentas. No contiene contraseñas, tokens ni datos sensibles.</div></div></div>
@@ -832,7 +833,7 @@
         <div class="input-group" style="margin-bottom: 14px;">
           <label style="display:flex; gap:8px; align-items:flex-start; line-height:1.5;">
             <input type="checkbox" id="registrationAcceptance" required>
-            <span>He leído y acepto <a href="/legal/terminos" target="_blank" rel="noopener noreferrer">las condiciones del servicio (v2026-11-20.1)</a> y <a href="/alcance" target="_blank" rel="noopener noreferrer">el alcance técnico y exclusiones (v2026-11-20.1)</a>.</span>
+            <span>He leído y acepto <a href="/legal/terminos" target="_blank" rel="noopener noreferrer">las condiciones del servicio (v2026-11-28.1)</a> y <a href="/alcance" target="_blank" rel="noopener noreferrer">el alcance técnico y exclusiones (v2026-11-28.1)</a>.</span>
           </label>
         </div>
         <p class="input-help">Documentos académicos sujetos a revisión jurídica; no constituyen certificación ni aprobación comercial.</p>
@@ -890,6 +891,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261121-explainable-results"></script>
+  <script src="/static/js/app.js?v=20261122-public-system"></script>
 </body>
 </html>

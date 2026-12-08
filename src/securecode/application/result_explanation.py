@@ -35,7 +35,7 @@ _FIELD_LABELS = {
 }
 
 _FIELD_REMEDIATION = {
-    "required_review_approvals": "Configura al menos dos aprobaciones requeridas en la protección de la rama.",
+    "required_review_approvals": "Ajusta las aprobaciones requeridas en la protección de la rama según la condición indicada.",
     "dismiss_stale_reviews": "Activa el descarte automático de aprobaciones obsoletas cuando se incorporan nuevos cambios.",
     "protection_enabled": "Activa la protección de la rama predeterminada en la configuración de GitHub.",
     "required_signatures_enabled": "Activa la opción que exige commits firmados para la rama evaluada.",
@@ -133,13 +133,22 @@ def build_result_explanation(
     status: EvaluationStatus | str,
     evidence: GH001Evidence | GH002Evidence | GH003Evidence,
     evidence_hash: str,
+    rule_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     stored_status = _status(status)
     metadata = CONTROL_METADATA.get(control_id, {})
     meaning, note = _status_meaning(stored_status)
     warnings: list[str] = []
 
-    rule = _load_rule(control_id, warnings)
+    if rule_snapshot is not None:
+        try:
+            rule = RuleDefinition.model_validate(rule_snapshot)
+        except ValueError:
+            rule = None
+            warnings.append("La definición histórica almacenada no es válida.")
+    else:
+        rule = _load_rule(control_id, warnings)
+        warnings.append("No se conservó la definición histórica; las condiciones mostradas corresponden al catálogo actual y no prueban la regla original.")
     if rule is not None and rule.control_id != control_id:
         warnings.append("La regla canónica cargada no corresponde al control almacenado.")
 
@@ -220,7 +229,8 @@ def build_result_explanation(
             "version": rule_version if rule_version is not None else (rule.version if rule else None),
             "expression": format_condition(rule.condition) if rule else str(metadata.get("rule_plain", "")),
             "allowlisted_fields": list(rule.allowlisted_fields) if rule else [],
-            "loaded_from_catalog": rule is not None,
+            "loaded_from_catalog": rule is not None and rule_snapshot is None,
+            "historical_snapshot": rule is not None and rule_snapshot is not None,
         },
         "conditions": condition_results,
         "evidence": {

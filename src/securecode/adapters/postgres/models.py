@@ -33,6 +33,7 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pending_email_activation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
 
 class AccountActionToken(Base):
@@ -294,6 +295,7 @@ class EvaluationRecord(Base):
     control_id: Mapped[str] = mapped_column(String(50), nullable=False)
     rule_id: Mapped[str] = mapped_column(String(100), nullable=True) # Migration safety
     rule_version: Mapped[int] = mapped_column(nullable=True)
+    rule_snapshot: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True)
     status: Mapped[str] = mapped_column(String(50), nullable=False)
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     evidence_id: Mapped[UUID] = mapped_column(ForeignKey("evidence_records.id"), nullable=False)

@@ -13,6 +13,9 @@ def test_public_home_serves_html():
     assert response.headers.get("cache-control") == "no-store, max-age=0"
     assert "/static/public/site.css?v=20261120-normative-transparency" in response.text
     assert "Confianza técnica" in response.text
+    assert "Seguridad verificable para tu ecosistema de ingeniería" in response.text
+    assert "GitHub es la integración disponible hoy" in response.text
+    assert "nuevos adaptadores" in response.text
     assert 'href="/app"' in response.text
     assert '/static/public/securecode-mark.svg' in response.text
     assert "Borrador académico" not in response.text
@@ -25,12 +28,17 @@ def test_console_shell_remains_available_at_app_route():
     assert response.headers.get("cache-control") == "no-store, max-age=0"
     assert 'href="/" class="brand-badge"' in response.text
     assert 'aria-label="Ir a la página de inicio de SecureCode"' in response.text
-    assert "/static/css/app.css?v=20261121-explainable-results" in response.text
-    assert "/static/js/app.js?v=20261121-explainable-results" in response.text
+    assert "/static/css/app.css?v=20261122-public-system" in response.text
+    assert "/static/js/app.js?v=20261122-public-system" in response.text
     assert "Enterprise Trial" in response.text
     assert "enterpriseTrialActivateForm" in response.text
     assert "SecureCode" in response.text
     assert "Evaluador de Controles" in response.text
+    assert "Adaptador GitHub activo" in response.text
+    assert "GitHub es la integración activa" in response.text
+    assert "Evaluar en 3 pasos" in response.text
+    assert 'id="evaluationProgress"' in response.text
+    assert "¿Qué hará SecureCode?" in response.text
     assert 'id="clientSettingsForm"' in response.text
     assert 'id="subscriptionConfirmPanel"' in response.text
     assert 'id="finopsPanel"' in response.text
@@ -42,8 +50,8 @@ def test_console_shell_remains_available_at_app_route():
     assert 'id="newUserPasswordConfirm"' in response.text
     assert 'id="passwordResetModal"' in response.text
     assert 'id="newAdminAcknowledgement"' in response.text
-    assert 'id="repositoryAuthorizationManagement"' in response.text
-    assert 'id="repositoryAuthorizationForm"' in response.text
+    assert 'id="organizationRepositoryAuthorizationForm"' in response.text
+    assert 'id="repositoryAuthorizationForm"' not in response.text
     assert 'data-view="admin" data-title="Consola de Administración" hidden' in response.text
     assert 'id="btnLogout" hidden' in response.text
     assert 'id="btnExportHistory" title="Exportar historial CSV" hidden' in response.text
@@ -75,13 +83,27 @@ def test_public_information_and_legal_pages_are_available():
             assert "Borrador académico" in response.text
 
 
-def test_public_credits_and_about_page():
-    for route in ("/", "/nosotros"):
-        response = client.get(route)
-        assert "Desarrollado por Jonatthan Medalla y José Mora" in response.text
-    about = client.get("/nosotros").text
-    assert "Acerca de SecureCode" in about
-    assert "Proyecto académico · Ingeniería Informática · INACAP · 2026" in about
+def test_public_site_explains_extensibility_and_deeper_service_documents():
+    about = client.get("/nosotros")
+    faq = client.get("/preguntas-frecuentes")
+    contact = client.get("/contacto")
+
+    assert "Una plataforma preparada para integrarse" in about.text
+    assert "GitHub es la única integración operativa" in about.text
+    assert "¿SecureCode sirve sólo para GitHub?" in faq.text
+    assert "¿Qué es un adaptador?" in faq.text
+    assert "Canales que deben existir antes de operar comercialmente" in contact.text
+
+    expected_sections = {
+        "/legal/terminos": "Resultados y decisiones",
+        "/legal/privacidad": "Conservación, acceso y proveedores",
+        "/legal/cookies": "Finalidad y duración",
+        "/legal/eula": "Restricciones",
+        "/legal/contratacion": "Cancelación y reembolsos",
+        "/legal/sla": "Incidentes y créditos",
+    }
+    for route, heading in expected_sections.items():
+        assert heading in client.get(route).text
 
 
 def test_unknown_legal_page_returns_not_found():
@@ -103,8 +125,8 @@ def test_api_source_has_no_known_mojibake_markers():
 def test_console_shell_has_no_inline_scripts_and_uses_theme_bootstrap():
     html = Path("src/securecode/static/index.html").read_text(encoding="utf-8")
     assert '<script src="/static/js/theme-init.js"></script>' in html
-    assert '<script src="/static/js/app.js?v=20261121-explainable-results"></script>' in html
-    assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261121-explainable-results"></script>', "")
+    assert '<script src="/static/js/app.js?v=20261122-public-system"></script>' in html
+    assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261122-public-system"></script>', "")
     assert Path("src/securecode/static/js/theme-init.js").exists()
 
 
@@ -137,6 +159,9 @@ def test_admin_navigation_is_gated_by_the_server_validated_role():
     assert "'/api/v1/management-report'" in script
     assert "function downloadManagementReport()" in script
     assert "function renderExplanation(data)" in script
+    assert "function updateEvaluatorProgress()" in script
+    assert "Paso 3 de 3 · Todo listo para evaluar y revisar la evidencia." in script
+    assert "container.focus({ preventScroll: true });" in script
     assert "function downloadEvaluationPdf()" in script
     assert "/report.pdf" in script
     assert """if (!state.csrfToken) {
@@ -156,6 +181,14 @@ def test_admin_navigation_is_gated_by_the_server_validated_role():
     assert "const defaultRepository = normalizeOptionalRepository(settings.default_repository);" in script
     assert ".nav-item[hidden]" in stylesheet
     assert "display: none !important;" in stylesheet
+
+
+def test_console_styles_share_the_public_design_tokens():
+    stylesheet = Path("src/securecode/static/css/app.css").read_text(encoding="utf-8")
+    assert "Sistema visual compartido con el sitio público" in stylesheet
+    assert "--accent-primary: #0d8f7b;" in stylesheet
+    assert "--bg-primary: light-dark(#fbfcf9, #081820);" in stylesheet
+    assert ".content-area { background: radial-gradient" in stylesheet
 
 def test_analyst_password_reset_modal_replaces_prompt():
     """El restablecimiento usa un modal accesible, nunca window.prompt()."""

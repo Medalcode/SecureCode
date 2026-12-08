@@ -24,6 +24,7 @@ class PersistedEvaluation:
     source_branch: str
     reconstructed_evidence: GH001Evidence | GH002Evidence | GH003Evidence
     requested_by_user_id: UUID | None = None
+    rule_snapshot: dict | None = None
 
 class EvaluationRepository(Protocol):
     """Port for persisting evaluations independent of storage mechanism."""
@@ -41,6 +42,7 @@ class EvaluationRepository(Protocol):
         rule_id: str | None = None,
         rule_version: int | None = None,
         requested_by_user_id: UUID | None = None,
+        rule_snapshot: dict | None = None,
     ) -> None:
         """Save a GH-001 evaluation and its normalized evidence atomically."""
         ...
@@ -58,6 +60,7 @@ class EvaluationRepository(Protocol):
         rule_id: str | None = None,
         rule_version: int | None = None,
         requested_by_user_id: UUID | None = None,
+        rule_snapshot: dict | None = None,
     ) -> None:
         """Save a GH-002 evaluation and its normalized evidence atomically."""
         ...
@@ -75,6 +78,7 @@ class EvaluationRepository(Protocol):
         rule_id: str | None = None,
         rule_version: int | None = None,
         requested_by_user_id: UUID | None = None,
+        rule_snapshot: dict | None = None,
     ) -> None:
         """Save a GH-003 evaluation and its normalized evidence atomically."""
         ...

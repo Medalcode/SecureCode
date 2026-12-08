@@ -34,6 +34,7 @@ class PostgresEvaluationRepository(EvaluationRepository):
         rule_id: str | None = None,
         rule_version: int | None = None,
         requested_by_user_id: UUID | None = None,
+        rule_snapshot: dict | None = None,
     ) -> None:
         """Save evidence and evaluation atomically."""
         try:
@@ -56,6 +57,7 @@ class PostgresEvaluationRepository(EvaluationRepository):
                 control_id="GH-001",
                 rule_id=rule_id,
                 rule_version=rule_version,
+                rule_snapshot=rule_snapshot,
                 status=status.name,
                 evaluated_at=evaluated_at,
                 evidence_id=evidence_id,
@@ -86,6 +88,7 @@ class PostgresEvaluationRepository(EvaluationRepository):
         rule_id: str | None = None,
         rule_version: int | None = None,
         requested_by_user_id: UUID | None = None,
+        rule_snapshot: dict | None = None,
     ) -> None:
         """Save GH-002 evidence and evaluation atomically."""
         try:
@@ -107,6 +110,7 @@ class PostgresEvaluationRepository(EvaluationRepository):
                 control_id="GH-002",
                 rule_id=rule_id,
                 rule_version=rule_version,
+                rule_snapshot=rule_snapshot,
                 status=status.name,
                 evaluated_at=evaluated_at,
                 evidence_id=evidence_id,
@@ -137,6 +141,7 @@ class PostgresEvaluationRepository(EvaluationRepository):
         rule_id: str | None = None,
         rule_version: int | None = None,
         requested_by_user_id: UUID | None = None,
+        rule_snapshot: dict | None = None,
     ) -> None:
         """Save signed-commit enforcement evidence atomically."""
         try:
@@ -155,6 +160,7 @@ class PostgresEvaluationRepository(EvaluationRepository):
                 control_id="GH-003",
                 rule_id=rule_id,
                 rule_version=rule_version,
+                rule_snapshot=rule_snapshot,
                 status=status.name,
                 evaluated_at=evaluated_at,
                 evidence_id=evidence_id,
@@ -204,6 +210,7 @@ class PostgresEvaluationRepository(EvaluationRepository):
             control_id=record.control_id,
             rule_id=record.rule_id,
             rule_version=record.rule_version,
+            rule_snapshot=record.rule_snapshot,
             status=EvaluationStatus(record.status),
             collected_at=evidence_record.collected_at,
             evaluated_at=record.evaluated_at,

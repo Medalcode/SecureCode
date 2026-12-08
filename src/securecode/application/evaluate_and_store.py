@@ -48,6 +48,7 @@ def evaluate_and_store_gh001(
         evaluated_at=evaluated_at,
         rule_id=rule_def.rule_id,
         rule_version=rule_def.version,
+        rule_snapshot=rule_def.model_dump(mode="json"),
         requested_by_user_id=requested_by_user_id
     )
     
@@ -90,6 +91,7 @@ def evaluate_and_store_gh002(
         evaluated_at=evaluated_at,
         rule_id=rule_def.rule_id,
         rule_version=rule_def.version,
+        rule_snapshot=rule_def.model_dump(mode="json"),
         requested_by_user_id=requested_by_user_id
     )
     
@@ -128,6 +130,7 @@ def evaluate_and_store_gh003(
         evaluated_at=evaluated_at,
         rule_id=rule_def.rule_id,
         rule_version=rule_def.version,
+        rule_snapshot=rule_def.model_dump(mode="json"),
         requested_by_user_id=requested_by_user_id,
     )
     persisted = repository.get_evaluation(evaluation_id)

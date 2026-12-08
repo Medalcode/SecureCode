@@ -17,6 +17,9 @@ def test_service_acceptance_migration_upgrades_and_downgrades_on_sqlite(tmp_path
         if name not in {"service_document_acceptances", "user_sessions"}
     ]
     Base.metadata.create_all(engine, tables=tables)
+    with engine.begin() as connection:
+        connection.exec_driver_sql("ALTER TABLE users DROP COLUMN pending_email_activation")
+        connection.exec_driver_sql("ALTER TABLE evaluation_records DROP COLUMN rule_snapshot")
     engine.dispose()
 
     command.stamp(config, "e7b1c4d2a809")

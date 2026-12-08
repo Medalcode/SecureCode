@@ -45,7 +45,7 @@ def test_injected_simulator_evaluates_all_controls_without_urlopen(monkeypatch):
     gh002 = LocalGitHubSimulator(
         [(200, {"default_branch": "main"}), (200, {"name": "main"}), (200, {})]
     )
-    gh003 = LocalGitHubSimulator([(200, {"name": "main"}), (200, {})])
+    gh003 = LocalGitHubSimulator([(200, {"name": "main"}), (200, {"enabled": True})])
 
     assert get_gh001_evidence("owner", "repo", "main", client=gh001).dismiss_stale_reviews is True
     assert get_gh002_evidence("owner", "repo", client=gh002).protection_enabled is True

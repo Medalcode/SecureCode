@@ -71,8 +71,8 @@ def test_github_adapter_success_fail_no_dismiss(mock_urlopen):
     assert evidence.dismiss_stale_reviews is False
     assert evaluate_gh001(evidence) == EvaluationStatus.FAIL
 
-def test_github_adapter_missing_protection_is_non_conformant(mock_urlopen):
-    """A 404 after repository and branch checks proves protection is absent."""
+def test_github_adapter_ambiguous_protection_404_is_unknown(mock_urlopen):
+    """A visible branch does not establish access to its protection endpoint."""
     mock_urlopen.side_effect = [
         _create_mock_response({"default_branch": "main"}),
         _create_mock_response({"name": "main"}),
@@ -80,9 +80,9 @@ def test_github_adapter_missing_protection_is_non_conformant(mock_urlopen):
     ]
     
     evidence = get_gh001_evidence("owner", "repo", "main")
-    assert evidence.required_review_approvals == 0
-    assert evidence.dismiss_stale_reviews is False
-    assert evaluate_gh001(evidence) == EvaluationStatus.FAIL
+    assert evidence.required_review_approvals is None
+    assert evidence.dismiss_stale_reviews is None
+    assert evaluate_gh001(evidence) == EvaluationStatus.UNKNOWN
 
 def test_github_adapter_no_review_requirement_is_non_conformant(mock_urlopen):
     """An observable protected branch without review settings is a FAIL."""

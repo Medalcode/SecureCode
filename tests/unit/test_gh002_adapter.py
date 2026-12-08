@@ -28,7 +28,7 @@ def test_gh002_pass(mock_urlopen):
     assert evidence.protection_enabled is True
 
 @patch("urllib.request.urlopen")
-def test_gh002_fail_not_protected(mock_urlopen):
+def test_gh002_ambiguous_404_is_unknown(mock_urlopen):
     repo_resp = create_mock_response(200, '{"default_branch": "main"}')
     branch_resp = create_mock_response(200, '{}')
     
@@ -39,7 +39,7 @@ def test_gh002_fail_not_protected(mock_urlopen):
     
     evidence = get_gh002_evidence("owner", "repo")
     assert evidence.default_branch == "main"
-    assert evidence.protection_enabled is False
+    assert evidence.protection_enabled is None
 
 @patch("urllib.request.urlopen")
 def test_gh002_unknown_no_repo(mock_urlopen):
