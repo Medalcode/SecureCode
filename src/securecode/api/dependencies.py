@@ -197,12 +197,41 @@ def _same_origin(origin: str, request: Request) -> bool:
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         return False
     req_scheme, req_host, req_port = _request_origin(request)
-    origin_port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    return (
+    try:
+        origin_port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        return False
+    if (
         parsed.scheme == req_scheme
         and parsed.hostname.lower() == req_host.lower()
         and origin_port == req_port
-    )
+    ):
+        return True
+
+    # An HTTPS endpoint can be terminated by an ingress before reaching the
+    # application over HTTP. Only accept an explicitly configured public HTTPS
+    # origin whose hostname also matches the request Host; do not trust client
+    # forwarded headers or turn the CORS list into cross-origin cookie access.
+    if parsed.scheme != "https" or parsed.username or parsed.password or parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
+        return False
+    request_host = request.url.hostname
+    if not request_host or request_host.lower() != parsed.hostname.lower():
+        return False
+    if request.url.port not in {None, 443}:
+        return False
+    configured = [os.environ.get("PUBLIC_APP_URL", ""), *os.environ.get("CORS_ORIGINS", "").split(",")]
+    for value in configured:
+        try:
+            candidate = urlparse(value.strip())
+            candidate_port = candidate.port or 443
+        except ValueError:
+            continue
+        if (candidate.scheme == "https" and candidate.hostname
+                and not candidate.username and not candidate.password
+                and candidate.hostname.lower() == parsed.hostname.lower()
+                and candidate_port == origin_port):
+            return True
+    return False
 
 
 def require_same_origin(request: Request) -> None:
