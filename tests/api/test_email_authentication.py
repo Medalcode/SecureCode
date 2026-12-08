@@ -14,6 +14,7 @@ from securecode.adapters.postgres.models import Base, User
 from securecode.api.dependencies import get_db_session
 from securecode.api.security import hash_password
 from securecode.api.service_documents import current_onboarding_package
+from tests.conftest import issue_access_token
 
 
 def _client(monkeypatch):
@@ -107,6 +108,89 @@ def test_password_recovery_uses_single_use_link_without_enumerating_accounts(mon
     assert client.post("/api/v1/auth/password-recovery/confirm", json={
         "token": token, "password": "AnotherPassword#2026", "password_confirmation": "AnotherPassword#2026",
     }).status_code == 400
+
+
+def test_admin_password_reset_invalidates_pending_recovery_link(monkeypatch):
+    client, session, sent = _client(monkeypatch)
+    now = datetime.now(UTC)
+    user = User(id=uuid4(), username="target@correo.test", password_hash=hash_password("OldPassword#2026"), active=True, role="analyst", email_verified_at=now)
+    admin = User(id=uuid4(), username="admin@correo.test", password_hash=hash_password("AdminPassword#2026"), active=True, role="platform_admin", email_verified_at=now)
+    session.add_all([user, admin])
+    session.commit()
+    headers = {"Authorization": f"Bearer {issue_access_token(session, admin.id)}"}
+    assert client.post("/api/v1/auth/password-recovery", json={"username": user.username}).status_code == 202
+    token = _token(sent[-1], "reset_password")
+    assert client.patch(f"/api/v1/admin/users/{user.id}", headers=headers, json={"password": "AdminReset#2026"}).status_code == 200
+    response = client.post("/api/v1/auth/password-recovery/confirm", json={"token": token, "password": "AttackerPassword#2026", "password_confirmation": "AttackerPassword#2026"})
+    assert response.status_code == 400
+    assert client.post("/api/v1/auth/token", data={"username": user.username, "password": "AdminReset#2026"}).status_code == 200
+
+
+def test_recovery_and_resend_share_throttle_without_account_enumeration(monkeypatch):
+    client, session, sent = _client(monkeypatch)
+    monkeypatch.setenv("ACCOUNT_EMAIL_MAX_REQUESTS", "2")
+    user = User(id=uuid4(), username="limited@correo.test", password_hash=hash_password("OldPassword#2026"), active=True, role="analyst", email_verified_at=datetime.now(UTC))
+    session.add(user)
+    session.commit()
+    payload = {"username": user.username}
+    responses = [client.post("/api/v1/auth/password-recovery", json=payload) for _ in range(3)]
+    assert [response.status_code for response in responses] == [202, 202, 202]
+    assert responses[0].json() == responses[2].json()
+    assert len(sent) == 2
+
+
+def test_admin_deactivation_of_pending_account_blocks_reactivation_and_resend(monkeypatch):
+    client, session, sent = _client(monkeypatch)
+    package = current_onboarding_package()
+    response = client.post("/api/v1/auth/register", json={"organization_name": "Pending Org", "username": "pending@correo.test", "password": "OwnerPassword#2026", "password_confirmation": "OwnerPassword#2026", "accepted_document_package_id": package.package_id, "accepted_document_package_version": package.version, "accepted_document_package_sha256": package.sha256, "acceptance_confirmed": True})
+    assert response.status_code == 201
+    token = _token(sent[-1], "verify_email")
+    user = session.query(User).filter_by(username="pending@correo.test").one()
+    admin = User(id=uuid4(), username="admin2@correo.test", password_hash=hash_password("AdminPassword#2026"), active=True, role="platform_admin", email_verified_at=datetime.now(UTC))
+    session.add(admin)
+    session.commit()
+    headers = {"Authorization": f"Bearer {issue_access_token(session, admin.id)}"}
+    assert client.patch(f"/api/v1/admin/users/{user.id}", headers=headers, json={"active": False}).status_code == 200
+    assert client.post("/api/v1/auth/email-verification/confirm", json={"token": token}).status_code == 400
+    assert client.post("/api/v1/auth/email-verification/resend", json={"username": user.username}).status_code == 202
+    assert len(sent) == 1
+    session.refresh(user)
+    assert not user.active and not user.pending_email_activation
+
+
+def test_confirmation_limits_are_independent_by_operation(monkeypatch):
+    client, _session, _sent = _client(monkeypatch)
+    monkeypatch.setenv("PUBLIC_ACTION_MAX_REQUESTS", "1")
+    invalid = {"token": "x" * 48}
+    assert client.post("/api/v1/auth/email-verification/confirm", json=invalid).status_code == 400
+    limited = client.post("/api/v1/auth/email-verification/confirm", json=invalid)
+    assert limited.status_code == 429
+    assert int(limited.headers["retry-after"]) > 0
+    recovery = {"token": "x" * 48, "password": "StrongPassword#2026", "password_confirmation": "StrongPassword#2026"}
+    assert client.post("/api/v1/auth/password-recovery/confirm", json=recovery).status_code == 400
+
+
+def test_admin_can_restore_activation_without_activating_or_sending_email(monkeypatch):
+    client, session, sent = _client(monkeypatch)
+    now = datetime.now(UTC)
+    user = User(id=uuid4(), username="legacy@correo.test", password_hash=hash_password("OldPassword#2026"), active=False, role="organization_owner", email_verified_at=None)
+    admin = User(id=uuid4(), username="admin3@correo.test", password_hash=hash_password("AdminPassword#2026"), active=True, role="platform_admin", email_verified_at=now)
+    session.add_all([user, admin])
+    session.commit()
+    path = f"/api/v1/admin/users/{user.id}/restore-email-activation"
+    assert client.post(path, json={"confirmation": True}).status_code == 401
+    headers = {"Authorization": f"Bearer {issue_access_token(session, admin.id)}"}
+    assert client.post(path, headers=headers, json={"confirmation": False}).status_code == 422
+    assert client.post(path, headers=headers, json={"confirmation": True}).status_code == 200
+    session.refresh(user)
+    assert user.pending_email_activation and not user.active and user.email_verified_at is None
+    assert not sent
+    assert client.post(path, headers=headers, json={"confirmation": True}).status_code == 409
+    assert client.post("/api/v1/auth/email-verification/resend", json={"username": user.username}).status_code == 202
+    assert len(sent) == 1
+    assert client.post("/api/v1/auth/email-verification/confirm", json={"token": _token(sent[0], "verify_email")}).status_code == 200
+    session.refresh(user)
+    assert user.active and user.email_verified_at is not None
 
 
 def test_password_recovery_revokes_all_existing_sessions_and_preserves_others(monkeypatch):

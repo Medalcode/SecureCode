@@ -400,6 +400,10 @@
 
     renderControlSelector();
     loadControlCatalog();
+    updateEvaluatorProgress();
+
+    repoInput?.addEventListener('input', updateEvaluatorProgress);
+    branchInput?.addEventListener('input', updateEvaluatorProgress);
 
     // Chips de ejemplo rápido
     chips.forEach(chip => {
@@ -408,6 +412,7 @@
         const branchVal = chip.dataset.branch || 'main';
         if (repoInput) repoInput.value = repoVal;
         if (branchInput) branchInput.value = branchVal;
+        updateEvaluatorProgress();
       });
     });
 
@@ -457,7 +462,7 @@
 
       try {
         await executeEvaluation(state.selectedControl, owner, repository, branch, state.evaluationAbortController.signal);
-        setEvaluatorFeedback('Evaluación finalizada. La evidencia se guardó con trazabilidad y hash de integridad.', 'success');
+        setEvaluatorFeedback('Evaluación finalizada. La evidencia se guardó de forma inmutable.', 'success');
       } catch (err) {
         if (err.name === 'AbortError') {
           setEvaluatorFeedback('La evaluación fue cancelada antes de finalizar. No se registró ningún resultado.', 'neutral');
@@ -540,6 +545,34 @@
     if (branchInput) branchInput.required = Boolean(rule.branch_required);
     const help = document.getElementById('evaluatorControlHelp');
     if (help) help.textContent = rule.description;
+    updateEvaluatorProgress();
+  }
+
+  function updateEvaluatorProgress() {
+    const selectedRule = getSelectedRule();
+    const repositoryInput = document.getElementById('repoInput');
+    const branchInput = document.getElementById('branchInput');
+    const progress = document.getElementById('evaluationProgress');
+    const repositoryReady = Boolean(normalizeGithubRepository(repositoryInput?.value || ''));
+    const branchReady = !selectedRule?.branch_required || Boolean(branchInput?.value.trim());
+    const readyToEvaluate = repositoryReady && branchReady;
+
+    document.querySelectorAll('[data-evaluation-step]').forEach(step => {
+      const name = step.dataset.evaluationStep;
+      const completed = name === 'control' || (name === 'repository' && repositoryReady);
+      const current = (name === 'repository' && !repositoryReady) || (name === 'review' && readyToEvaluate);
+      step.classList.toggle('is-complete', completed);
+      step.classList.toggle('is-current', current);
+    });
+
+    if (!progress) return;
+    if (!repositoryReady) {
+      progress.textContent = 'Paso 2 de 3 · Indica un repositorio de GitHub válido.';
+    } else if (!branchReady) {
+      progress.textContent = 'Paso 2 de 3 · Indica la rama que deseas revisar.';
+    } else {
+      progress.textContent = 'Paso 3 de 3 · Todo listo para evaluar y revisar la evidencia.';
+    }
   }
 
   async function loadControlCatalog() {
@@ -577,7 +610,7 @@
         <svg class="animate-spin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10" stroke-opacity="0.25"></circle><path d="M12 2a10 10 0 0 1 10 10"></path></svg>
         <span>Evaluando evidencia...</span>` : `
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-        <span>Ejecutar Evaluación Determinista</span>`;
+        <span>Evaluar repositorio</span>`;
     }
     if (cancel) cancel.hidden = !isBusy;
     if (form) form.setAttribute('aria-busy', String(isBusy));
@@ -718,7 +751,8 @@
     document.getElementById('jsonPayloadBody').textContent = JSON.stringify(data, null, 2);
 
     container.classList.add('active');
-    container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    container.focus({ preventScroll: true });
+    container.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   function renderAction(text) {
@@ -979,7 +1013,7 @@
     document.getElementById('resultBannerIcon').textContent = '…';
     document.getElementById('resultBannerTitle').textContent = 'Cargando auditoría anterior';
     document.getElementById('resultBannerBadge').textContent = record.control;
-    renderAction('Recuperando la evidencia almacenada para esta evaluación.');
+    renderAction('Recuperando la evidencia inmutable almacenada para esta evaluación.');
     container.classList.add('active');
     container.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -1085,11 +1119,11 @@
     if (button) {
       button.disabled = false;
       button.setAttribute('aria-label', authenticated
-        ? 'Ejecutar Evaluación Determinista'
+        ? 'Evaluar repositorio'
         : 'Iniciar sesión para ejecutar una evaluación');
     }
     if (notice) notice.textContent = authenticated
-      ? 'Acceso de solo lectura a la API REST de GitHub. La evidencia se asocia a tu cuenta.'
+      ? 'La evidencia se consulta en GitHub y se asocia a tu cuenta para mantener la trazabilidad.'
       : 'Inicia sesión para ejecutar una evaluación y guardar evidencia.';
   }
 

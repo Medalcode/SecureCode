@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 MANIFEST_PATH = Path(__file__).resolve().parents[3] / "docs" / "compliance" / "service_documents.manifest.json"
-EXPECTED_MANIFEST_SHA256 = "163bab7d53ec3efa7d6ad5f8838621d49e14f2499c7691e07b79c766288d67fc"
+EXPECTED_MANIFEST_SHA256 = "2c5b673c9a7d785d9a8555c5554ea561e7a4bf5bddbaa228e6aa62379770e853"
 
 
 def manifest_sha256(payload: dict[str, Any]) -> str:

@@ -40,7 +40,8 @@ def test_persist_and_retrieve_pass(repo):
         source_repository="owner/repo",
         source_branch="main",
         collected_at=datetime.now(timezone.utc),
-        evaluated_at=datetime.now(timezone.utc)
+        evaluated_at=datetime.now(timezone.utc),
+        rule_snapshot={"rule_id": "GH-001-RULE", "version": 1}
     )
     
     persisted = repo.get_evaluation(eval_id)
@@ -48,6 +49,7 @@ def test_persist_and_retrieve_pass(repo):
     assert persisted.status == EvaluationStatus.PASS
     assert persisted.control_id == "GH-001"
     assert persisted.reconstructed_evidence == evidence
+    assert persisted.rule_snapshot == {"rule_id": "GH-001-RULE", "version": 1}
 
 def test_persist_and_retrieve_fail(repo):
     eval_id = uuid4()

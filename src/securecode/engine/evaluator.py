@@ -1,7 +1,6 @@
 """Deterministic rule evaluator facade."""
 import json
 import os
-from functools import lru_cache
 from pathlib import Path
 
 from securecode.engine.executor import evaluate_rule
@@ -19,15 +18,14 @@ def get_rules_directory() -> Path:
     configured = os.environ.get("SECURECODE_RULES_DIR")
     return Path(configured).expanduser().resolve() if configured else _PACKAGED_RULES_DIR
 
-@lru_cache(maxsize=16)
 def _load_rule_definition(rule_path: str) -> RuleDefinition:
-    """Load one resolved rule path once per process."""
+    """Read the current definition for each evaluation."""
     with Path(rule_path).open("r", encoding="utf-8") as f:
         return RuleDefinition(**json.load(f))
 
 
 def get_rule_definition(rule_file: str) -> RuleDefinition:
-    """Load each canonical rule once per resolved directory, not per filename."""
+    """Load the rule from the configured directory."""
     return _load_rule_definition(str(get_rules_directory() / rule_file))
 
 def evaluate_gh001(evidence: GH001Evidence | None, rule_definition: RuleDefinition | None = None) -> EvaluationStatus:

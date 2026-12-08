@@ -113,8 +113,8 @@ def test_organization_owner_controls_customer_finops_subscription_and_repository
         "password": "OwnerPassword#2026",
         "password_confirmation": "OwnerPassword#2026",
         "accepted_document_package_id": "SECURECODE-ONBOARDING",
-        "accepted_document_package_version": "2026-11-20.1",
-        "accepted_document_package_sha256": "0e5b8853f82fbe9109c516b945f16c63942f85686ebfcb01f9a6986e5d36bc7b",
+        "accepted_document_package_version": "2026-11-28.1",
+        "accepted_document_package_sha256": "cec7f0659166d7c3a573296ac03ab8101a1e7f8e9660ed13877b12228cfa9c58",
         "acceptance_confirmed": True,
     })
     assert registration.status_code == 201

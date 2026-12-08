@@ -21,6 +21,7 @@ class UserStub:
         self.username = username
         self.role = role
         self.active = active
+        self.pending_email_activation = False
         self.password_hash = ""
         self.created_at = datetime.now(timezone.utc)
 
@@ -33,6 +34,15 @@ class QueryStub:
 
     def filter(self, *_):
         return self
+
+    def with_for_update(self):
+        return self
+
+    def populate_existing(self):
+        return self
+
+    def update(self, *_args, **_kwargs):
+        return 0
 
     def first(self):
         return self.first_result

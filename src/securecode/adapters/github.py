@@ -154,8 +154,6 @@ def get_gh001_evidence(
     if branch_status != 200:
         return GH001Evidence(required_review_approvals=None, dismiss_stale_reviews=None)
     protection_status, data = http_client.get_json(f"{branch_path}/protection", headers)
-    if protection_status == 404:
-        return GH001Evidence(required_review_approvals=0, dismiss_stale_reviews=False)
     if protection_status != 200 or data is None:
         return GH001Evidence(required_review_approvals=None, dismiss_stale_reviews=None)
     reviews = data.get("required_pull_request_reviews")
@@ -192,8 +190,6 @@ def get_gh002_evidence(
     protection_status, _ = http_client.get_json(f"{branch_path}/protection", headers)
     if protection_status == 200:
         return GH002Evidence(default_branch=default_branch, protection_enabled=True)
-    if protection_status == 404:
-        return GH002Evidence(default_branch=default_branch, protection_enabled=False)
     return GH002Evidence(default_branch=default_branch, protection_enabled=None)
 
 
@@ -212,13 +208,13 @@ def get_gh003_evidence(
     branch_status, _ = http_client.get_json(branch_path, headers)
     if branch_status != 200:
         return GH003Evidence(branch=branch, required_signatures_enabled=None)
-    signatures_status, _ = http_client.get_json(
+    signatures_status, data = http_client.get_json(
         f"{branch_path}/protection/required_signatures", headers
     )
-    if signatures_status == 200:
-        return GH003Evidence(branch=branch, required_signatures_enabled=True)
-    if signatures_status == 404:
-        return GH003Evidence(branch=branch, required_signatures_enabled=False)
+    if signatures_status == 200 and data is not None:
+        enabled = data.get("enabled")
+        if isinstance(enabled, bool):
+            return GH003Evidence(branch=branch, required_signatures_enabled=enabled)
     return GH003Evidence(branch=branch, required_signatures_enabled=None)
 
 

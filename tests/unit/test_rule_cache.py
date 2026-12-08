@@ -29,9 +29,15 @@ def test_rule_cache_uses_resolved_directory(tmp_path, monkeypatch):
 
     monkeypatch.setenv("SECURECODE_RULES_DIR", str(first))
     assert get_rule_definition("GH-001.json").version == 1
-
     monkeypatch.setenv("SECURECODE_RULES_DIR", str(second))
     assert get_rule_definition("GH-001.json").version == 2
-
     monkeypatch.setenv("SECURECODE_RULES_DIR", str(first))
     assert get_rule_definition("GH-001.json").version == 1
+
+
+def test_rule_change_is_visible_without_restart(tmp_path, monkeypatch):
+    _write_rule(tmp_path, 1)
+    monkeypatch.setenv("SECURECODE_RULES_DIR", str(tmp_path))
+    assert get_rule_definition("GH-001.json").version == 1
+    _write_rule(tmp_path, 2)
+    assert get_rule_definition("GH-001.json").version == 2

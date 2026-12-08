@@ -18,7 +18,9 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func
+from sqlalchemy import case, func, update
+from sqlalchemy.dialects.postgresql import insert as postgres_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -633,6 +635,46 @@ def _login_scope_hash(username: str, request: Request) -> str:
     return hashlib.sha256(f"{username}\x00{client}".encode()).hexdigest()
 
 
+def _allow_rate_scopes(session: Session, keys: list[str], maximum: int, window: int) -> bool:
+    """Increment fixed-window counters atomically in a consistent lock order."""
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(seconds=window)
+    dialect = session.get_bind().dialect.name
+    if dialect not in {"postgresql", "sqlite"}:
+        raise RuntimeError("Unsupported database for account email throttling")
+    insert = postgres_insert if dialect == "postgresql" else sqlite_insert
+    allowed = True
+    for key in sorted(set(keys)):
+        statement = insert(LoginAttempt).values(scope_hash=key, failure_count=1, window_started_at=now, locked_until=None, updated_at=now)
+        expired = LoginAttempt.window_started_at <= cutoff
+        result_statement = statement.on_conflict_do_update(
+            index_elements=[LoginAttempt.scope_hash],
+            set_={"failure_count": case((expired, 1), else_=LoginAttempt.failure_count + 1),
+                  "window_started_at": case((expired, now), else_=LoginAttempt.window_started_at),
+                  "updated_at": now},
+        ).returning(LoginAttempt.failure_count)
+        allowed = session.execute(result_statement).scalar_one() <= maximum and allowed
+    session.commit()
+    return allowed
+
+
+def _allow_account_email_request(session: Session, request: Request, username: str) -> bool:
+    keys = [hashlib.sha256(f"account-email:{kind}:{value}".encode()).hexdigest() for kind, value in (
+        ("account", username), ("ip", _login_client_ip(request)),
+    )]
+    return _allow_rate_scopes(session, keys,
+        _bounded_int_from_environment("ACCOUNT_EMAIL_MAX_REQUESTS", 5, 1, 100),
+        _bounded_int_from_environment("ACCOUNT_EMAIL_WINDOW_SECONDS", 900, 60, 86400))
+
+
+def _enforce_public_action_limit(session: Session, request: Request, operation: str) -> None:
+    maximum = _bounded_int_from_environment("PUBLIC_ACTION_MAX_REQUESTS", 30, 1, 1000)
+    window = _bounded_int_from_environment("PUBLIC_ACTION_WINDOW_SECONDS", 900, 60, 86400)
+    key = hashlib.sha256(f"public-action:{operation}:{_login_client_ip(request)}".encode()).hexdigest()
+    if not _allow_rate_scopes(session, [key], maximum, window):
+        raise HTTPException(status_code=429, detail="Demasiadas solicitudes. Inténtalo más tarde.", headers={"Retry-After": str(window)})
+
+
 def _as_utc(value: datetime) -> datetime:
     """Normalize drivers such as SQLite that return naive timezone columns."""
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
@@ -748,6 +790,12 @@ def _action_token_ttl_minutes(purpose: str) -> int:
 
 def _issue_account_action_token(session: Session, user: User, purpose: str) -> str:
     """Create a hashed, single-use token and invalidate earlier unused tokens."""
+    # Serialize issuance for the same user, including when no token exists yet.
+    user = session.query(User).filter(User.id == user.id).with_for_update().populate_existing().one()
+    if purpose == _EMAIL_VERIFICATION and not user.pending_email_activation:
+        raise ValueError("Account is not pending email activation")
+    if purpose == _PASSWORD_RECOVERY and (not user.active or user.email_verified_at is None):
+        raise ValueError("Account is not eligible for password recovery")
     now = datetime.now(UTC)
     session.query(AccountActionToken).filter(
         AccountActionToken.user_id == user.id,
@@ -769,18 +817,36 @@ def _issue_account_action_token(session: Session, user: User, purpose: str) -> s
 
 def _consume_account_action_token(session: Session, token: str, purpose: str) -> User:
     digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    record = session.query(AccountActionToken).filter(
-        AccountActionToken.token_hash == digest,
-        AccountActionToken.purpose == purpose,
-    ).first()
-    now = datetime.now(UTC)
-    if record is None or record.used_at is not None or _as_utc(record.expires_at) <= now:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El enlace es inválido, expiró o ya fue utilizado")
-    user = session.query(User).filter(User.id == record.user_id).first()
+    token_user_id = session.query(AccountActionToken.user_id).filter(
+        AccountActionToken.token_hash == digest, AccountActionToken.purpose == purpose
+    ).scalar()
+    user = None if token_user_id is None else session.query(User).filter(
+        User.id == token_user_id
+    ).with_for_update().populate_existing().first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El enlace es inválido, expiró o ya fue utilizado")
-    record.used_at = now
+    now = datetime.now(UTC)
+    user_id = session.execute(
+        update(AccountActionToken)
+        .where(
+            AccountActionToken.token_hash == digest,
+            AccountActionToken.purpose == purpose,
+            AccountActionToken.used_at.is_(None),
+            AccountActionToken.expires_at > now,
+        )
+        .values(used_at=now)
+        .returning(AccountActionToken.user_id)
+    ).scalar_one_or_none()
+    if user_id is None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El enlace es inválido, expiró o ya fue utilizado")
     return user
+
+
+def _invalidate_account_action_tokens(session: Session, user_id: UUID) -> None:
+    session.query(AccountActionToken).filter(
+        AccountActionToken.user_id == user_id,
+        AccountActionToken.used_at.is_(None),
+    ).update({AccountActionToken.used_at: datetime.now(UTC)}, synchronize_session=False)
 
 
 def _send_account_action_email(*, user: User, purpose: str, token: str) -> None:
@@ -1400,6 +1466,7 @@ def logout_all(
 @app.post("/api/v1/auth/register", response_model=OrganizationRegistrationResponse, status_code=status.HTTP_201_CREATED)
 def register_organization_owner(
     request: OrganizationRegistrationRequest,
+    http_request: Request,
     session: Session = Depends(get_db_session),
 ):
     """Create the first customer identity after explicit document acceptance.
@@ -1407,6 +1474,7 @@ def register_organization_owner(
     Public registration is intentionally limited to the organization owner role.
     Platform administration can never be requested through this boundary.
     """
+    _enforce_public_action_limit(session, http_request, "register")
     if request.password != request.password_confirmation:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Las contraseñas no coinciden")
     package = current_onboarding_package()
@@ -1433,6 +1501,7 @@ def register_organization_owner(
         id=uuid4(), username=username, password_hash=hash_password(request.password),
         active=not verification_required, role=ORGANIZATION_OWNER, created_at=now,
         updated_at=now, email_verified_at=None if verification_required else now,
+        pending_email_activation=verification_required,
     )
     organization = Organization(id=uuid4(), name=organization_name, created_at=now)
     membership = OrganizationMembership(
@@ -1542,27 +1611,31 @@ def list_service_document_acceptances(
 
 
 @app.post("/api/v1/auth/email-verification/resend", status_code=status.HTTP_202_ACCEPTED)
-def resend_email_verification(request: PasswordRecoveryRequest, session: Session = Depends(get_db_session)):
+def resend_email_verification(request: PasswordRecoveryRequest, http_request: Request, session: Session = Depends(get_db_session)):
     """Reissue a verification link without revealing whether an account exists."""
     username = _normalise_username(request.username)
-    user = session.query(User).filter(User.username == username).first()
-    if user is not None and user.email_verified_at is None:
-        token = _issue_account_action_token(session, user, _EMAIL_VERIFICATION)
+    user = session.query(User).filter(User.username == username).first() if _allow_account_email_request(session, http_request, username) else None
+    if user is not None and user.pending_email_activation:
         try:
+            token = _issue_account_action_token(session, user, _EMAIL_VERIFICATION)
             session.commit()
             _send_account_action_email(user=user, purpose=_EMAIL_VERIFICATION, token=token)
-        except (SQLAlchemyError, EmailDeliveryError):
+        except (SQLAlchemyError, EmailDeliveryError, ValueError):
             session.rollback()
             logger.warning("Verification email resend failed")
     return {"message": "Si la cuenta requiere confirmación, recibirás un correo con instrucciones."}
 
 
 @app.post("/api/v1/auth/email-verification/confirm")
-def confirm_email_verification(request: EmailTokenRequest, session: Session = Depends(get_db_session)):
+def confirm_email_verification(request: EmailTokenRequest, http_request: Request, session: Session = Depends(get_db_session)):
+    _enforce_public_action_limit(session, http_request, "email-confirm")
     user = _consume_account_action_token(session, request.token, _EMAIL_VERIFICATION)
+    if not user.pending_email_activation:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El enlace es inválido, expiró o ya fue utilizado")
     now = datetime.now(UTC)
     user.email_verified_at = now
     user.active = True
+    user.pending_email_activation = False
     user.updated_at = now
     _record_user_audit(session, user.id, user.id, "email_verified", {})
     session.commit()
@@ -1570,23 +1643,24 @@ def confirm_email_verification(request: EmailTokenRequest, session: Session = De
 
 
 @app.post("/api/v1/auth/password-recovery", status_code=status.HTTP_202_ACCEPTED)
-def request_password_recovery(request: PasswordRecoveryRequest, session: Session = Depends(get_db_session)):
+def request_password_recovery(request: PasswordRecoveryRequest, http_request: Request, session: Session = Depends(get_db_session)):
     """Request a recovery link with a generic response to prevent enumeration."""
     username = _normalise_username(request.username)
-    user = session.query(User).filter(User.username == username).first()
+    user = session.query(User).filter(User.username == username).first() if _allow_account_email_request(session, http_request, username) else None
     if user is not None and user.active and user.email_verified_at is not None:
-        token = _issue_account_action_token(session, user, _PASSWORD_RECOVERY)
         try:
+            token = _issue_account_action_token(session, user, _PASSWORD_RECOVERY)
             session.commit()
             _send_account_action_email(user=user, purpose=_PASSWORD_RECOVERY, token=token)
-        except (SQLAlchemyError, EmailDeliveryError):
+        except (SQLAlchemyError, EmailDeliveryError, ValueError):
             session.rollback()
             logger.warning("Password recovery email request failed")
     return {"message": "Si existe una cuenta activa para este correo, recibirás instrucciones para restablecer la contraseña."}
 
 
 @app.post("/api/v1/auth/password-recovery/confirm")
-def confirm_password_recovery(request: PasswordRecoveryConfirmRequest, session: Session = Depends(get_db_session)):
+def confirm_password_recovery(request: PasswordRecoveryConfirmRequest, http_request: Request, session: Session = Depends(get_db_session)):
+    _enforce_public_action_limit(session, http_request, "recovery-confirm")
     if request.password != request.password_confirmation:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Las contraseñas no coinciden")
     password = _normalise_requested_password(request.password)
@@ -1732,7 +1806,7 @@ def update_organization_member(
         OrganizationMembership.user_id == user_id,
         OrganizationMembership.role == ANALYST,
     ).first()
-    target = session.query(User).filter(User.id == user_id).first()
+    target = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
     if target_membership is None or target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analyst not found in this organization")
     changes: dict[str, object] = {}
@@ -1767,6 +1841,9 @@ def update_organization_member(
     if request.active is not None and target.active != request.active:
         changes["active"] = {"from": target.active, "to": request.active}
         target.active = request.active
+    if request.active is False and target.pending_email_activation:
+        target.pending_email_activation = False
+        changes["pending_email_activation"] = False
     # If password/generate_temp was also processed, changes includes password_reset
     # If only active was changed, changes only contains "active"
 
@@ -1779,6 +1856,7 @@ def update_organization_member(
     target.updated_at = datetime.now(UTC)
     if changes.get("password_reset") or request.active is False:
         _revoke_user_sessions(session, target.id, "credential_or_access_change")
+        _invalidate_account_action_tokens(session, target.id)
     audit_changes = changes.copy()
     # Eliminar la contraseña del audit log por seguridad.
     if "_temp_password_store" in locals():
@@ -2157,7 +2235,7 @@ def update_user(
     session: Session = Depends(get_db_session),
     current_admin: User = Depends(require_platform_admin),
 ):
-    user = session.query(User).filter(User.id == user_id).first()
+    user = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     if str(user.id) == str(current_admin.id) and request.active is False:
@@ -2172,6 +2250,9 @@ def update_user(
         if user.active != request.active:
             changes["active"] = {"from": user.active, "to": request.active}
         user.active = request.active
+        if request.active is False and user.pending_email_activation:
+            user.pending_email_activation = False
+            changes["pending_email_activation"] = False
     if request.role is not None:
         if user.role != request.role:
             changes["role"] = {"from": user.role, "to": request.role}
@@ -2184,10 +2265,39 @@ def update_user(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="No se recibió ningún cambio para aplicar")
     user.updated_at = datetime.now(UTC)
     _revoke_user_sessions(session, user.id, "credential_or_access_change")
+    if changes.get("password_reset") or request.active is False:
+        _invalidate_account_action_tokens(session, user.id)
     _record_user_audit(session, current_admin.id, user.id, "account_updated", changes)
     session.commit()
     session.refresh(user)
     return _user_response(user)
+
+
+class ActivationRecoveryRequest(BaseModel):
+    confirmation: bool
+
+
+@app.post("/api/v1/admin/users/{user_id}/restore-email-activation")
+def restore_email_activation(
+    user_id: UUID,
+    request: ActivationRecoveryRequest,
+    session: Session = Depends(get_db_session),
+    current_admin: User = Depends(require_platform_admin),
+):
+    """Allow a reviewed inactive account to request a new verification link."""
+    if not request.confirmation:
+        raise HTTPException(status_code=422, detail="Debe confirmar la revisión de la cuenta")
+    user = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.active or user.email_verified_at is not None or user.pending_email_activation:
+        raise HTTPException(status_code=409, detail="La cuenta no es elegible para recuperar la activación")
+    _invalidate_account_action_tokens(session, user.id)
+    user.pending_email_activation = True
+    user.updated_at = datetime.now(UTC)
+    _record_user_audit(session, current_admin.id, user.id, "email_activation_restored", {})
+    session.commit()
+    return {"message": "La cuenta puede solicitar un nuevo enlace de verificación."}
 
 
 @app.get("/api/v1/admin/user-audit-events", response_model=list[UserAuditEventResponse])
@@ -2459,6 +2569,7 @@ def _result_explanation(persisted: PersistedEvaluation, stored_hash: str) -> dic
         status=persisted.status,
         evidence=persisted.reconstructed_evidence,
         evidence_hash=stored_hash,
+        rule_snapshot=persisted.rule_snapshot,
     )
 
 
@@ -2665,6 +2776,7 @@ def evaluate_gh001_endpoint(
         status=persisted.status,
         evidence=evidence,
         evidence_hash=evidence_hash,
+        rule_snapshot=persisted.rule_snapshot,
     )
 
     return EvaluationResponse(
@@ -2761,6 +2873,7 @@ def evaluate_gh002_endpoint(
         status=persisted.status,
         evidence=evidence,
         evidence_hash=evidence_hash,
+        rule_snapshot=persisted.rule_snapshot,
     )
 
     return GH002EvaluationResponse(
@@ -2836,6 +2949,7 @@ def evaluate_gh003_endpoint(
         status=persisted.status,
         evidence=evidence,
         evidence_hash=evidence_hash,
+        rule_snapshot=persisted.rule_snapshot,
     )
     return GH003EvaluationResponse(
         evaluation_id=str(persisted.id),

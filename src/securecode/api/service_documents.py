@@ -11,7 +11,7 @@ from securecode.api.public_site import (
 from securecode.api.service_document_manifest import load_document_manifest
 
 PACKAGE_ID = "SECURECODE-ONBOARDING"
-PACKAGE_VERSION = "2026-11-20.1"
+PACKAGE_VERSION = "2026-11-28.1"
 ACCEPTANCE_TYPE = "organization_registration"
 
 

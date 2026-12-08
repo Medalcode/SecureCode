@@ -73,8 +73,9 @@ def test_public_transparency_routes_are_available_without_authentication():
 
 def test_home_communicates_framework_and_no_certification():
     home = client.get("/").text
-    assert "Seguridad verificable para repositorios GitHub" in home
-    assert "SecureCode evalúa automáticamente configuraciones técnicas de seguridad en repositorios GitHub mediante controles específicos alineados con objetivos seleccionados de NIST SP 800-53 Rev. 5." in home
+    assert "Seguridad verificable para tu ecosistema de ingeniería" in home
+    assert "GitHub es la integración disponible hoy" in home
+    assert "controles, evidencias y adaptadores" in home
     assert "Nuestro marco de referencia" in home
     assert "NIST SP 800-53 Rev. 5 es el marco de referencia principal" in home
     assert "NIST SP 800-53A Rev. 5 orienta metodológicamente la evaluación" in home

@@ -34,10 +34,10 @@ class MockHttpResponse:
     ("protection_http_status", "expected_protection", "expected_status"),
     [
         (200, True, "PASS"),
-        (404, False, "FAIL"),
+        (404, None, "UNKNOWN"),
         (403, None, "UNKNOWN"),
     ],
-    ids=["protected", "not-protected", "permission-denied"],
+    ids=["protected", "ambiguous-not-found", "permission-denied"],
 )
 def test_gh002_acquisition_and_evaluation_matrix(
     protection_http_status, expected_protection, expected_status
