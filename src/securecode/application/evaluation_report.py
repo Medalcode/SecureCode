@@ -120,12 +120,18 @@ class _PdfBuilder:
         self._separator()
 
     def heading(self, value: str) -> None:
+        # Keep the heading, separator and at least two lines of content together.
+        if self._y < _BOTTOM_Y + 65:
+            self._new_page()
         self._y -= 6
         self._write(value, size=12, bold=True, leading=18)
         self._separator()
 
     def paragraph(self, value: str, *, size: int = 10) -> None:
-        for line in _wrap(value):
+        lines = _wrap(value)
+        if len(lines) <= 8 and self._y - len(lines) * (size + 4) < _BOTTOM_Y:
+            self._new_page()
+        for line in lines:
             self._write(line, size=size)
 
     def key_value(self, label: str, value: Any) -> None:
@@ -251,6 +257,18 @@ def build_evaluation_report_pdf(
     builder.key_value("Evaluacion realizada", evaluated_at)
     builder.key_value("Informe generado", generated_at.isoformat())
 
+    assessment = explanation.get("assessment", {})
+    builder.heading("Alcance y evidencia evaluada")
+    builder.key_value("Nombre del control", str(assessment.get("control_name", control_id)))
+    builder.key_value("Que se evaluo", str(assessment.get("scope", "No disponible")))
+    builder.key_value("Evidencia utilizada", str(assessment.get("evidence_description", "No disponible")))
+    builder.key_value("Fuente", str(assessment.get("source", "No disponible")))
+    builder.key_value("Limitaciones", str(assessment.get("limitations", "No disponible")))
+    counts = assessment.get("condition_counts", {})
+    builder.key_value("Condiciones", f"Total: {counts.get('total', 0)}; cumplen: {counts.get('PASS', 0)}; no cumplen: {counts.get('FAIL', 0)}; sin determinar: {counts.get('UNKNOWN', 0)}")
+    if assessment.get("unknown_detail"):
+        builder.paragraph(str(assessment["unknown_detail"]))
+
     summary = explanation.get("summary", {})
     builder.heading("2. Dictamen y lectura")
     builder.key_value("Motivo", str(summary.get("reason", "")))
@@ -259,10 +277,16 @@ def build_evaluation_report_pdf(
     builder.paragraph(str(summary.get("scope_warning", SCOPE_WARNING)))
 
     rule = explanation.get("rule", {})
-    builder.heading("3. Regla aplicada")
+    builder.heading("3. Definicion de regla")
     builder.key_value("Identificador", str(rule.get("id") or "No informado"))
     builder.key_value("Version", _display_value(rule.get("version")))
-    builder.key_value("Expresion exacta", str(rule.get("expression", "")))
+    rule_source = {
+        "historical_snapshot": "Definicion guardada con la evaluacion",
+        "current_catalog": "Catalogo actual; no se conservo la definicion historica",
+        "unavailable": "No disponible",
+    }.get(rule.get("definition_source"), "No disponible")
+    builder.key_value("Origen de la definicion", rule_source)
+    builder.key_value("Expresion", str(rule.get("expression", "")))
     builder.paragraph(
         "Los campos evaluados estan restringidos a la lista permitida por la regla. "
         "El motor no interpreta texto libre ni consulta fuentes externas durante este informe."
@@ -337,7 +361,8 @@ def build_evaluation_report_pdf(
 
     builder.heading("10. Verificacion")
     builder.paragraph(
-        "La huella SHA-256 permite comprobar que la evidencia no fue alterada. El enlace publico de verificacion "
+        "La huella SHA-256 permite comparar la evidencia con la huella almacenada; no demuestra por si sola "
+        "la autenticidad de la fuente ni protege frente a cambios simultaneos de datos y huella. El enlace publico de verificacion "
         "no revela repositorio, rama ni identidad del solicitante."
     )
 

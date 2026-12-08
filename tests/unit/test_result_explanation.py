@@ -13,10 +13,46 @@ def test_historical_snapshot_drives_explanation():
                                       rule_snapshot=snapshot)
     assert result["reconstruction"]["computed_status"] == "FAIL"
     assert result["conditions"][0]["expected"] == 3
+    assert result["conditions"][0]["expected_display"] == "Al menos 3"
     assert result["rule"]["historical_snapshot"] is True
 from securecode.engine.types import EvaluationStatus
 from securecode.models.gh001 import GH001Evidence
 from securecode.models.gh003 import GH003Evidence
+from securecode.models.gh002 import GH002Evidence
+
+
+def test_structured_assessment_covers_each_control_and_unknown_limits():
+    cases = [
+        ("GH-001", GH001Evidence(required_review_approvals=None, dismiss_stale_reviews=True)),
+        ("GH-002", GH002Evidence(default_branch="main", protection_enabled=None)),
+        ("GH-003", GH003Evidence(branch="main", required_signatures_enabled=None)),
+    ]
+    for control, evidence in cases:
+        result = build_result_explanation(control_id=control, rule_id=None, rule_version=None,
+                                          status="UNKNOWN", evidence=evidence,
+                                          evidence_hash=evidence.canonical_hash())
+        assessment = result["assessment"]
+        assert result["report_schema_version"] == "1.0"
+        assert assessment["control_id"] == control
+        assert assessment["scope"] and assessment["limitations"]
+        assert assessment["condition_counts"]["UNKNOWN"] == 1
+        assert assessment["unavailable_fields"]
+        assert "no identifica la causa exacta" in assessment["unknown_detail"]
+        assert result["rule"]["definition_source"] == "current_catalog"
+
+
+def test_custom_rule_failure_description_uses_actual_condition():
+    evidence = GH001Evidence(required_review_approvals=2, dismiss_stale_reviews=True)
+    snapshot = {"rule_id": "custom", "control_id": "GH-001", "version": 2,
+                "allowlisted_fields": ["required_review_approvals"],
+                "condition": {"field": "required_review_approvals", "operator": "GTE", "value": 3}}
+    result = build_result_explanation(control_id="GH-001", rule_id="custom", rule_version=2,
+                                      status="FAIL", evidence=evidence, evidence_hash=evidence.canonical_hash(),
+                                      rule_snapshot=snapshot)
+    assert result["conditions"][0]["expected"] == 3
+    assert result["assessment"]["condition_counts"]["FAIL"] == 1
+    assert "< 2" not in result["summary"]["reason"]
+    assert result["rule"]["definition_source"] == "historical_snapshot"
 
 
 def test_gh001_pass_explanation_is_exact_and_traceable():

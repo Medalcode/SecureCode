@@ -28,8 +28,8 @@ def test_console_shell_remains_available_at_app_route():
     assert response.headers.get("cache-control") == "no-store, max-age=0"
     assert 'href="/" class="brand-badge"' in response.text
     assert 'aria-label="Ir a la página de inicio de SecureCode"' in response.text
-    assert "/static/css/app.css?v=20261122-public-system" in response.text
-    assert "/static/js/app.js?v=20261122-public-system" in response.text
+    assert "/static/css/app.css?v=20261207-detailed-reports" in response.text
+    assert "/static/js/app.js?v=20261207-detailed-reports" in response.text
     assert "Enterprise Trial" in response.text
     assert "enterpriseTrialActivateForm" in response.text
     assert "SecureCode" in response.text
@@ -58,8 +58,10 @@ def test_console_shell_remains_available_at_app_route():
     assert 'id="btnSubmitEval"' in response.text
     assert 'id="btnSubmitEval" disabled' not in response.text
     assert 'id="explanationPanel"' in response.text
-    assert 'id="explanationConditions"' in response.text
+    assert 'id="verificationChecks"' in response.text
     assert 'id="btnDownloadEvaluationPdf"' in response.text
+    assert 'id="btnDownloadEvaluationJson"' in response.text
+    assert 'id="explanationLimitations"' in response.text
     assert "Validación local verificada" in response.text
 
 
@@ -125,8 +127,8 @@ def test_api_source_has_no_known_mojibake_markers():
 def test_console_shell_has_no_inline_scripts_and_uses_theme_bootstrap():
     html = Path("src/securecode/static/index.html").read_text(encoding="utf-8")
     assert '<script src="/static/js/theme-init.js"></script>' in html
-    assert '<script src="/static/js/app.js?v=20261122-public-system"></script>' in html
-    assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261122-public-system"></script>', "")
+    assert '<script src="/static/js/app.js?v=20261207-detailed-reports"></script>' in html
+    assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261207-detailed-reports"></script>', "")
     assert Path("src/securecode/static/js/theme-init.js").exists()
 
 
