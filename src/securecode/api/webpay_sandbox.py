@@ -12,11 +12,11 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
-from transbank.common.integration_api_keys import IntegrationApiKeys
-from transbank.common.integration_commerce_codes import IntegrationCommerceCodes
-from transbank.common.integration_type import IntegrationType
-from transbank.common.options import WebpayOptions
-from transbank.webpay.webpay_plus.transaction import Transaction
+from transbank.common.integration_api_keys import IntegrationApiKeys  # type: ignore[import-untyped]
+from transbank.common.integration_commerce_codes import IntegrationCommerceCodes  # type: ignore[import-untyped]
+from transbank.common.integration_type import IntegrationType  # type: ignore[import-untyped]
+from transbank.common.options import WebpayOptions  # type: ignore[import-untyped]
+from transbank.webpay.webpay_plus.transaction import Transaction  # type: ignore[import-untyped]
 
 from securecode.api.dependencies import get_current_user, get_db_session, require_same_origin
 from securecode.adapters.postgres.models import User
