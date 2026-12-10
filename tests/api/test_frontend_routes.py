@@ -29,7 +29,7 @@ def test_console_shell_remains_available_at_app_route():
     assert 'href="/" class="brand-badge"' in response.text
     assert 'aria-label="Ir a la página de inicio de SecureCode"' in response.text
     assert "/static/css/app.css?v=20261207-detailed-reports" in response.text
-    assert "/static/js/app.js?v=20261207-detailed-reports" in response.text
+    assert "/static/js/app.js?v=20261210-webpay-sandbox" in response.text
     assert "Enterprise Trial" in response.text
     assert "enterpriseTrialActivateForm" in response.text
     assert "SecureCode" in response.text
@@ -127,7 +127,7 @@ def test_api_source_has_no_known_mojibake_markers():
 def test_console_shell_has_no_inline_scripts_and_uses_theme_bootstrap():
     html = Path("src/securecode/static/index.html").read_text(encoding="utf-8")
     assert '<script src="/static/js/theme-init.js"></script>' in html
-    assert '<script src="/static/js/app.js?v=20261207-detailed-reports"></script>' in html
+    assert '<script src="/static/js/app.js?v=20261210-webpay-sandbox"></script>' in html
     assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261207-detailed-reports"></script>', "")
     assert Path("src/securecode/static/js/theme-init.js").exists()
 
