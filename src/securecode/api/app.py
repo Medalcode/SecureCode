@@ -128,6 +128,10 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+from securecode.api.webpay_sandbox import router as webpay_sandbox_router
+
+app.include_router(webpay_sandbox_router)
+
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Attach browser protections without coupling them to the reverse proxy."""
@@ -143,7 +147,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # The application is served as same-origin static assets; avoid inline scripts.
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; "
-            "form-action 'self'; object-src 'none'; style-src 'self' 'unsafe-inline'; "
+            "form-action 'self' https://webpay3gint.transbank.cl; object-src 'none'; style-src 'self' 'unsafe-inline'; "
             "script-src 'self'"
         )
         return response

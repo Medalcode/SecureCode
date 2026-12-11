@@ -505,9 +505,20 @@
                 <div class="stat-card-header"><span>Estado comercial</span><span class="banner-badge" id="billingModeBadge">—</span></div>
                 <div class="stat-value" style="font-size: 22px;" id="subscriptionChangeStatus">—</div>
                 <div class="stat-subtext" id="subscriptionChangeHelp">Cargando reglas de cambio…</div>
-                <div class="subscription-disclaimer">Esta demostración no integra pasarela de pago ni genera cargos. Los montos son proyecciones comerciales del informe ES2.</div>
+                <div class="subscription-disclaimer">La suscripción es una demostración y no genera cargos. La prueba de Webpay no cambia el plan.</div>
               </div>
             </div>
+
+            <section class="plan-selector-card" id="webpaySandboxPanel" hidden>
+              <div class="plan-selector-heading"><div><span class="section-kicker">Ambiente de integración</span><h2>Probar pago con Webpay</h2><p>Transacción ficticia: no se realizan cobros ni se cambia tu suscripción. Usa únicamente tarjetas de prueba de Transbank.</p></div></div>
+              <form id="webpaySandboxForm">
+                <label for="webpayAmount">Monto de prueba en pesos chilenos (CLP)</label>
+                <input class="input-control" id="webpayAmount" type="number" min="50" max="1000000" step="1" value="1000" required>
+                <p><a href="https://www.transbankdevelopers.cl/documentacion/como_empezar#tarjetas-de-prueba" target="_blank" rel="noopener noreferrer">Consultar tarjetas de prueba de Transbank</a></p>
+                <button class="btn-primary" id="webpaySandboxButton" type="submit">Ir a Webpay de prueba</button>
+                <p id="webpaySandboxFeedback" role="status" aria-live="polite"></p>
+              </form>
+            </section>
 
             <section class="plan-selector-card" aria-labelledby="planSelectorTitle">
               <div class="plan-selector-heading">
@@ -899,6 +910,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261207-detailed-reports"></script>
+  <script src="/static/js/app.js?v=20261210-webpay-sandbox"></script>
 </body>
 </html>

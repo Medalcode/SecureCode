@@ -1312,6 +1312,7 @@
 
   // --- Ciclo de suscripción administrado por el propietario de la organización ---
   function initSubscription() {
+    document.getElementById('webpaySandboxForm')?.addEventListener('submit', startWebpaySandbox);
     document.getElementById('subscriptionConfirmCheckbox')?.addEventListener('change', event => {
       const confirm = document.getElementById('btnConfirmSubscriptionChange');
       if (confirm) confirm.disabled = !event.target.checked;
@@ -1337,6 +1338,7 @@
   async function loadSubscription() {
     updateSubscriptionAccess();
     if (!isOrganizationOwner()) return;
+    loadWebpaySandbox();
     try {
       const headers = {};
       const results = await Promise.all([
@@ -1350,6 +1352,61 @@
     } catch (error) {
       const status = document.getElementById('planSaveStatus');
       if (status) status.textContent = error.message;
+    }
+  }
+
+  async function startWebpaySandbox(event) {
+    event.preventDefault();
+    const feedback = document.getElementById('webpaySandboxFeedback');
+    const button = document.getElementById('webpaySandboxButton');
+    button.disabled = true;
+    feedback.textContent = 'Conectando con Webpay de prueba…';
+    try {
+      const response = await authFetch('/api/v1/webpay/sandbox', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: Number(document.getElementById('webpayAmount').value) })
+      });
+      if (!response.ok) throw new Error(await getApiError(response, 'No se pudo iniciar la prueba.'));
+      const data = await response.json();
+      if (data.url !== 'https://webpay3gint.transbank.cl/webpayserver/initTransaction') throw new Error('Destino de Webpay inválido.');
+      const form = document.createElement('form');
+      form.method = 'POST'; form.action = data.url;
+      const token = document.createElement('input');
+      token.type = 'hidden'; token.name = 'token_ws'; token.value = data.token;
+      form.appendChild(token); document.body.appendChild(form); form.submit();
+    } catch (error) {
+      feedback.textContent = error.message;
+      button.disabled = false;
+    }
+  }
+
+  async function loadWebpaySandbox() {
+    const panel = document.getElementById('webpaySandboxPanel');
+    const feedback = document.getElementById('webpaySandboxFeedback');
+    try {
+      const response = await authFetch('/api/v1/webpay/sandbox');
+      if (!response.ok || !(await response.json()).enabled) return;
+      panel.hidden = false;
+      const params = new URLSearchParams(location.search);
+      const receipt = params.get('webpay_result');
+      if (receipt) {
+        history.replaceState(null, '', location.pathname);
+        switchView('subscription', 'Plan & Niveles de Servicio (SLA)');
+        const resultResponse = await authFetch('/api/v1/webpay/sandbox/result?receipt=' + encodeURIComponent(receipt));
+        if (!resultResponse.ok) throw new Error('No fue posible validar el resultado de la prueba.');
+        const result = await resultResponse.json();
+        feedback.textContent = result.approved
+          ? `Pago de prueba aprobado por Transbank: $${result.amount.toLocaleString('es-CL')} CLP. Orden ${result.order}. No se realizó ningún cobro.`
+          : `Pago de prueba no aprobado. Estado: ${result.status}. Orden ${result.order}.`;
+      } else if (params.has('webpay')) {
+        history.replaceState(null, '', location.pathname);
+        switchView('subscription', 'Plan & Niveles de Servicio (SLA)');
+        feedback.textContent = params.get('webpay') === 'cancelled'
+          ? 'La prueba fue cancelada o no se completó.'
+          : 'No se pudo confirmar el resultado con Transbank. El pago no se ha validado.';
+      }
+    } catch (error) {
+      if (feedback) feedback.textContent = error.message;
     }
   }
 
