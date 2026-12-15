@@ -11,7 +11,7 @@ from securecode.api.normative_transparency import (
     STATUS_MEANINGS,
     format_condition,
 )
-from securecode.engine.evaluator import get_rule_definition
+from securecode.engine.evaluator import evaluate_gh002, get_rule_definition
 from securecode.engine.executor import evaluate_condition, evaluate_rule
 from securecode.engine.types import EvaluationStatus
 from securecode.models.gh001 import GH001Evidence
@@ -175,7 +175,9 @@ def build_result_explanation(
     condition_results: list[dict[str, Any]] = []
     computed_status: EvaluationStatus | None = None
     if rule is not None:
-        computed_status = evaluate_rule(rule, evidence)
+        computed_status = evaluate_gh002(evidence, rule) if control_id == "GH-002" and isinstance(evidence, GH002Evidence) else evaluate_rule(rule, evidence)
+        if control_id == "GH-002" and isinstance(evidence, GH002Evidence) and (not isinstance(evidence.default_branch, str) or not evidence.default_branch.strip()):
+            warnings.append("La rama predeterminada no está identificada; el evaluador actual devuelve UNKNOWN independientemente de la condición de protección.")
         for condition in _conditions(rule):
             observed = getattr(evidence, condition.field, None)
             condition_status = evaluate_condition(condition, evidence)
