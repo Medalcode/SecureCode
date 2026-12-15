@@ -28,3 +28,31 @@ def evaluate_effective_branch(evidence: EffectiveBranchEvidence) -> EvaluationSt
     if evidence.pr_required is None or evidence.review_required is None:
         return EvaluationStatus.UNKNOWN
     return EvaluationStatus.PASS if evidence.pr_required and evidence.review_required else EvaluationStatus.FAIL
+
+
+def normalize_observed_review_policies(
+    *, branch_exists: bool | None, classic_complete: bool, rulesets_complete: bool,
+    classic_review_count: int | None, ruleset_review_counts: tuple[int, ...],
+    unbounded_bypass: bool | None,
+) -> EffectiveBranchEvidence:
+    """Combine observed PR-policy thresholds; caller must verify source completeness.
+
+    A nonnegative threshold represents a PR policy; zero requires no approvals.
+    None for classic means no classic PR policy only when classic_complete is true.
+    This function does not acquire GitHub data, determine permissions or inspect bypass.
+    """
+    if type(classic_complete) is not bool or type(rulesets_complete) is not bool:
+        raise ValueError("Completeness indicators must be boolean")
+    if not isinstance(ruleset_review_counts, tuple):
+        raise ValueError("Ruleset counts must be a tuple")
+    counts = ((classic_review_count,) if classic_review_count is not None else ()) + ruleset_review_counts
+    if any(type(count) is not int or count < 0 for count in counts):
+        raise ValueError("Review thresholds must be nonnegative integers")
+    complete = classic_complete and rulesets_complete
+    return EffectiveBranchEvidence(
+        branch_exists=branch_exists,
+        evidence_complete=complete,
+        pr_required=bool(counts) if complete else None,
+        review_required=any(count >= 1 for count in counts) if complete else None,
+        unbounded_bypass=unbounded_bypass,
+    )
