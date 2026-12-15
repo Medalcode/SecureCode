@@ -1,4 +1,5 @@
 from datetime import datetime
+from dataclasses import asdict
 from uuid import UUID
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 from securecode.adapters.postgres.models import EvaluationRecord, EvidenceRecord
 from securecode.engine.evaluator import EvaluationStatus
 from securecode.models.gh001 import GH001Evidence
-from securecode.models.gh002 import GH002Evidence
+from securecode.models.gh002 import GH002Evidence, GH002EvidenceV3
 from securecode.models.gh003 import GH003Evidence
 from securecode.ports.evaluation_repository import (
     EvaluationRepository,
@@ -92,7 +93,7 @@ class PostgresEvaluationRepository(EvaluationRepository):
     ) -> None:
         """Save GH-002 evidence and evaluation atomically."""
         try:
-            raw_evidence = {
+            raw_evidence = asdict(evidence) if isinstance(evidence, GH002EvidenceV3) else {
                 "default_branch": evidence.default_branch,
                 "protection_enabled": evidence.protection_enabled,
             }
@@ -193,10 +194,15 @@ class PostgresEvaluationRepository(EvaluationRepository):
                 dismiss_stale_reviews=raw.get("dismiss_stale_reviews")
             )
         elif record.control_id == "GH-002":
-            reconstructed_evidence = GH002Evidence(
-                default_branch=raw.get("default_branch", ""),
-                protection_enabled=raw.get("protection_enabled")
-            )
+            if "contract_version" in raw:
+                if raw["contract_version"] != "3.0":
+                    raise ValueError("Unsupported GH-002 evidence contract")
+                reconstructed_evidence = GH002EvidenceV3(**raw)
+            else:
+                reconstructed_evidence = GH002Evidence(
+                    default_branch=raw.get("default_branch", ""),
+                    protection_enabled=raw.get("protection_enabled")
+                )
         elif record.control_id == "GH-003":
             reconstructed_evidence = GH003Evidence(
                 branch=raw.get("branch", record.source_branch),

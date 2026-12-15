@@ -56,8 +56,8 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
     classic_status, classic = client.get_json(f"{branch_path}/protection", headers)
     classic_complete = classic_status == 200 and isinstance(classic, dict)
     classic_count = None
-    bypass = False
-    if classic_complete:
+    bypass: bool | None = False
+    if classic_status == 200 and isinstance(classic, dict):
         if "required_pull_request_reviews" not in classic:
             classic_complete = False
         reviews = classic.get("required_pull_request_reviews")
