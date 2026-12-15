@@ -57,6 +57,12 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
 
     classic_status, classic = client.get_json(f"{branch_path}/protection", headers)
     classic_complete = classic_status == 200 and isinstance(classic, dict)
+    # Positive control for the same documented Administration:read permission.
+    # A 404 alone, a token string, or account-level admin metadata is not proof.
+    if classic_status == 404 and headers.get("Authorization"):
+        probe_status, probe = client.get_json(f"{base}/actions/permissions", headers)
+        if probe_status == 200 and isinstance(probe, dict) and type(probe.get("enabled")) is bool:
+            classic_complete = True
     classic_count = None
     bypass: bool | None = False
     if classic_status == 200 and isinstance(classic, dict):

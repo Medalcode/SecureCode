@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
-from securecode.api.dependencies import get_current_user, get_db_session
+from securecode.api.dependencies import get_current_user, get_db_session, get_github_token
 from securecode.ports.evaluation_repository import PersistedEvaluation
 
 
@@ -15,10 +15,12 @@ def setup_v3(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
     api = importlib.import_module("securecode.api.app")
     github = importlib.import_module("securecode.adapters.github")
-    state = {"count": 1, "classic_status": 200, "rules": [], "protected": True, "bypass": []}
+    state = {"count": 1, "classic_status": 200, "rules": [], "protected": True, "bypass": [], "probe_status": 403}
 
     class Upstream:
         def get_json(self, path, headers):
+            if path.endswith("/actions/permissions"):
+                return state["probe_status"], {"enabled": True}
             if path.endswith("/protection"):
                 return state["classic_status"], {"required_pull_request_reviews": {"required_approving_review_count": state["count"]}, "enforce_admins": {"enabled": True}}
             if "/rulesets/" in path:
@@ -45,6 +47,7 @@ def setup_v3(monkeypatch):
     monkeypatch.setattr(api, "_reserve_trial_evaluation", lambda *args: None)
     api.app.dependency_overrides[get_db_session] = lambda: object()
     api.app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uuid4())
+    api.app.dependency_overrides[get_github_token] = lambda: "test-only-token"
     try:
         with TestClient(api.app) as client:
             yield client, state
@@ -74,5 +77,16 @@ def test_v3_ruleset_only_and_bypass(setup_v3):
     response = client.post("/api/v2/evaluations/gh-002", json=request)
     assert response.status_code == 200 and response.json()["status"] == "PASS"
     state["bypass"] = [{"actor_id": 1}]
+    response = client.post("/api/v2/evaluations/gh-002", json=request)
+    assert response.status_code == 200 and response.json()["status"] == "UNKNOWN"
+
+
+def test_v3_http_confirmed_absence_and_limited_permissions(setup_v3):
+    client, state = setup_v3
+    state.update(classic_status=404, protected=False, probe_status=200)
+    request = {"owner": "example", "repository": "repo"}
+    response = client.post("/api/v2/evaluations/gh-002", json=request)
+    assert response.status_code == 200 and response.json()["status"] == "FAIL"
+    state["probe_status"] = 403
     response = client.post("/api/v2/evaluations/gh-002", json=request)
     assert response.status_code == 200 and response.json()["status"] == "UNKNOWN"

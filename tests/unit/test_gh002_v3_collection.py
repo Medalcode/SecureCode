@@ -6,13 +6,16 @@ from securecode.engine.types import EvaluationStatus
 
 
 class Client:
-    def __init__(self, classic, rules=None, details=None, repo_status=200, branch_status=200, rules_status=200, branch_data=None, permissions=None):
+    def __init__(self, classic, rules=None, details=None, repo_status=200, branch_status=200, rules_status=200, branch_data=None, permissions=None, probe=(403, None)):
         self.classic, self.rules, self.details = classic, rules or [], details
         self.repo_status, self.branch_status, self.rules_status = repo_status, branch_status, rules_status
         self.branch_data = branch_data or {}
         self.permissions = permissions
+        self.probe = probe
 
     def get_json(self, path, headers):
+        if path.endswith("/actions/permissions"):
+            return self.probe
         if path.endswith("/protection"):
             return self.classic
         if "/rulesets/" in path:
@@ -90,5 +93,16 @@ def test_account_admin_metadata_does_not_prove_token_scope():
     assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
     for kwargs in ({"permissions": {"admin": False}}, {"permissions": None}, {"permissions": {"admin": True}, "branch_data": {}}, {"permissions": {"admin": True}, "branch_data": {"protected": False}, "rules_status": 403}):
         options = {"branch_data": {"protected": False}, **kwargs}
+        _, evidence = collect_effective_policy(Client((404, None), **options), "owner", "repo", {"Authorization": "Bearer test"})
+        assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
+
+
+def test_404_with_positive_admin_read_probe_and_complete_rules_can_confirm_absence():
+    client = Client((404, None), branch_data={"protected": False}, probe=(200, {"enabled": True}))
+    _, evidence = collect_effective_policy(client, "owner", "repo", {"Authorization": "Bearer test"})
+    assert evaluate_effective_branch(evidence) == EvaluationStatus.FAIL
+    # A successful probe does not help when rules remain unreadable or the branch is inaccessible.
+    for kwargs in ({"rules_status": 403}, {"branch_status": 404}, {"probe": (200, {})}, {"probe": (403, None)}):
+        options = {"probe": (200, {"enabled": True}), **kwargs}
         _, evidence = collect_effective_policy(Client((404, None), **options), "owner", "repo", {"Authorization": "Bearer test"})
         assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
