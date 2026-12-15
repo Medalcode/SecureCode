@@ -2933,6 +2933,10 @@ def evaluate_gh002_v3_endpoint(
         _release_trial_evaluation(session, reservation_id)
         _record_evaluation_error("GH-002", error, started)
         raise HTTPException(status_code=502, detail="Infrastructure or upstream communication failure") from error
+    except Exception as error:
+        _release_trial_evaluation(session, reservation_id)
+        _record_evaluation_error("GH-002", error, started)
+        raise HTTPException(status_code=500, detail="Internal Server Error") from error
     evidence = persisted.reconstructed_evidence
     if not isinstance(evidence, GH002EvidenceV3):
         raise HTTPException(status_code=500, detail="Stored GH-002 v3 evidence is inconsistent")

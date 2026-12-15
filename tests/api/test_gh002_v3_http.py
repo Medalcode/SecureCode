@@ -15,12 +15,14 @@ def setup_v3(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
     api = importlib.import_module("securecode.api.app")
     github = importlib.import_module("securecode.adapters.github")
-    state = {"count": 1, "classic_status": 200, "rules": [], "protected": True, "bypass": [], "probe_status": 403}
+    state = {"count": 1, "classic_status": 200, "rules": [], "protected": True, "bypass": [], "probe_status": 403, "released": []}
 
     class Upstream:
         def get_json(self, path, headers):
             if state.get("transport_error"):
                 raise RuntimeError("simulated upstream failure")
+            if state.get("unexpected_error"):
+                raise TypeError("simulated unexpected failure")
             if path.endswith("/actions/permissions"):
                 return state["probe_status"], {"enabled": True}
             if path.endswith("/protection"):
@@ -46,7 +48,9 @@ def setup_v3(monkeypatch):
     monkeypatch.setattr(github, "github_http_client_from_environment", lambda: Upstream())
     monkeypatch.setattr(api, "PostgresEvaluationRepository_Dependency_Wrapper", lambda session: MemoryRepo())
     monkeypatch.setattr(api, "_require_repository_authorization", lambda *args: None)
-    monkeypatch.setattr(api, "_reserve_trial_evaluation", lambda *args: None)
+    monkeypatch.setattr(api, "_reserve_trial_evaluation", lambda *args: "reservation")
+    monkeypatch.setattr(api, "_complete_trial_evaluation", lambda *args: None)
+    monkeypatch.setattr(api, "_release_trial_evaluation", lambda session, reservation: state["released"].append(reservation))
     api.app.dependency_overrides[get_db_session] = lambda: object()
     api.app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uuid4())
     api.app.dependency_overrides[get_github_token] = lambda: "test-only-token"
@@ -100,3 +104,12 @@ def test_v3_transport_failure_is_http_502(setup_v3):
     state["transport_error"] = True
     response = client.post("/api/v2/evaluations/gh-002", json={"owner": "example", "repository": "repo"})
     assert response.status_code == 502
+    assert state["released"] == ["reservation"]
+
+
+def test_v3_unexpected_error_releases_reservation(setup_v3):
+    client, state = setup_v3
+    state["unexpected_error"] = True
+    response = client.post("/api/v2/evaluations/gh-002", json={"owner": "example", "repository": "repo"})
+    assert response.status_code == 500
+    assert state["released"] == ["reservation"]
