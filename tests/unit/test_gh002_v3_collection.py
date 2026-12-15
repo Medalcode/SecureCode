@@ -138,8 +138,9 @@ def test_404_conflicting_or_missing_branch_metadata_is_unknown(branch_data, rule
     assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
 
 
-def test_deletion_only_with_verified_classic_absence_is_fail():
-    client = Client((404, None), [{"type": "deletion"}], branch_data={"protected": True}, probe=(200, {"enabled": True}))
+@pytest.mark.parametrize("rule_type", ["deletion", "non_fast_forward"])
+def test_non_review_rule_only_with_verified_classic_absence_is_fail(rule_type):
+    client = Client((404, None), [{"type": rule_type}], branch_data={"protected": True}, probe=(200, {"enabled": True}))
     _, evidence = collect_effective_policy(client, "owner", "repo", {"Authorization": "Bearer test"})
     assert evaluate_effective_branch(evidence) == EvaluationStatus.FAIL
 
