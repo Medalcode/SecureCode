@@ -104,6 +104,34 @@ class UrllibGitHubHttpClient:
         except json.JSONDecodeError as error:
             raise ValueError("Malformed JSON response from GitHub API") from error
 
+    def get_json_list(self, path: str, headers: dict[str, str]) -> tuple[int, list | None]:
+        """Read a JSON array from the fixed origin; never follow caller-supplied URLs."""
+        if not path.startswith("/") or path.startswith("//"):
+            raise ValueError("GitHub API path must be an absolute path, not a URL.")
+        request = urllib.request.Request(f"{self.base_url.rstrip('/')}{path}", headers=headers)
+        timeout = _github_timeout_seconds()
+        try:
+            if self.base_url.rstrip("/") == LOCAL_TEST_GITHUB_API_BASE_URL:
+                response_context = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout)
+            else:
+                response_context = urllib.request.urlopen(request, timeout=timeout)
+            with response_context as response:
+                payload = json.loads(response.read().decode("utf-8"))
+                if not isinstance(payload, list):
+                    raise ValueError("Expected JSON array from GitHub API")
+                status = getattr(response, "status", None)
+                if not isinstance(status, int):
+                    raise ValueError("GitHub API response did not include an HTTP status")
+                return status, payload
+        except HTTPError as error:
+            if error.code >= 500:
+                raise RuntimeError(f"GitHub API returned unexpected HTTP status: {error.code}") from error
+            return error.code, None
+        except URLError as error:
+            raise RuntimeError(f"Network error connecting to GitHub API: {error.reason}") from error
+        except json.JSONDecodeError as error:
+            raise ValueError("Malformed JSON response from GitHub API") from error
+
 
 def github_http_client_from_environment() -> GitHubHttpClient:
     """Build a runtime client without accepting arbitrary network destinations."""
