@@ -138,6 +138,15 @@ def test_404_conflicting_or_missing_branch_metadata_is_unknown(branch_data, rule
     assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
 
 
+@pytest.mark.parametrize("error", [ValueError("Malformed JSON response from GitHub API"), TypeError("Expected JSON object from GitHub API")])
+def test_malformed_upstream_object_is_unknown(error):
+    client = Client(classic())
+    def fail(path, headers):
+        raise error
+    client.get_json = fail
+    assert outcome(client)[1] == EvaluationStatus.UNKNOWN
+
+
 @pytest.mark.parametrize("rule_type", ["deletion", "non_fast_forward"])
 def test_non_review_rule_only_with_verified_classic_absence_is_fail(rule_type):
     client = Client((404, None), [{"type": rule_type}], branch_data={"protected": True}, probe=(200, {"enabled": True}))

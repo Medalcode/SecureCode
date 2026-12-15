@@ -53,3 +53,15 @@ def test_list_client_rejects_remote_paths_and_raises_for_server_errors(monkeypat
     monkeypatch.setattr("urllib.request.urlopen", fail)
     with pytest.raises(RuntimeError, match="500"):
         client.get_json_list("/repos/o/r/rules/branches/main", {})
+
+
+@pytest.mark.parametrize("payload", [b"{}", b"not-json", b"\xff"])
+def test_list_client_invalid_payload_is_incomplete(monkeypatch, payload):
+    from unittest.mock import MagicMock
+    from securecode.adapters.github import UrllibGitHubHttpClient
+    response = MagicMock()
+    response.status = 200
+    response.read.return_value = payload
+    response.__enter__.return_value = response
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: response)
+    assert UrllibGitHubHttpClient().get_json_list("/repos/o/r/rules/branches/main", {}) == (200, None)

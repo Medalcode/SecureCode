@@ -12,6 +12,22 @@ class GitHubArrayReader(Protocol):
     def get_json(self, path: str, headers: dict[str, str]) -> tuple[int, dict | None]: ...
 
 
+def _read_object(client: GitHubArrayReader, path: str, headers: dict[str, str]) -> tuple[int, dict | None]:
+    """Treat malformed upstream objects as unobservable, not evidence of compliance."""
+    try:
+        return client.get_json(path, headers)
+    except UnicodeDecodeError:
+        return 0, None
+    except ValueError as error:
+        if str(error) == "Malformed JSON response from GitHub API":
+            return 0, None
+        raise
+    except TypeError as error:
+        if str(error) in ("Expected JSON object from GitHub API", "GitHub API response did not include an HTTP status."):
+            return 0, None
+        raise
+
+
 def read_active_branch_rules(client: GitHubArrayReader, owner: str, repo: str, branch: str,
                              headers: dict[str, str], *, max_pages: int = 20) -> tuple[list[dict], bool]:
     """Read all pages or mark evidence incomplete; exceptions signal technical errors.
@@ -44,24 +60,24 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
     """
     base = f"/repos/{quote(owner, safe='')}/{quote(repo, safe='')}"
     unknown = EffectiveBranchEvidence(None, False, None, None, None)
-    repo_status, repo_data = client.get_json(base, headers)
+    repo_status, repo_data = _read_object(client, base, headers)
     if repo_status != 200 or not isinstance(repo_data, dict):
         return "", unknown
     branch = repo_data.get("default_branch")
     if not isinstance(branch, str) or not branch.strip():
         return "", unknown
     branch_path = f"{base}/branches/{quote(branch, safe='')}"
-    branch_status, branch_data = client.get_json(branch_path, headers)
+    branch_status, branch_data = _read_object(client, branch_path, headers)
     if branch_status != 200 or not isinstance(branch_data, dict) or branch_data.get("name") != branch:
         return branch, unknown
 
-    classic_status, classic = client.get_json(f"{branch_path}/protection", headers)
+    classic_status, classic = _read_object(client, f"{branch_path}/protection", headers)
     classic_complete = classic_status == 200 and isinstance(classic, dict)
     admin_read_confirmed = False
     # Positive control for the same documented Administration:read permission.
     # A 404 alone, a token string, or account-level admin metadata is not proof.
     if classic_status == 404 and headers.get("Authorization"):
-        probe_status, probe = client.get_json(f"{base}/actions/permissions", headers)
+        probe_status, probe = _read_object(client, f"{base}/actions/permissions", headers)
         admin_read_confirmed = probe_status == 200 and isinstance(probe, dict) and type(probe.get("enabled")) is bool
     classic_count = None
     bypass: bool | None = False
@@ -123,7 +139,7 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
         else:
             bypass = None
             continue
-        status, details = client.get_json(details_path, headers)
+        status, details = _read_object(client, details_path, headers)
         if (status != 200 or not isinstance(details, dict) or details.get("enforcement") != "active"
                 or type(details.get("id")) is not int or details.get("id") != rule_id
                 or details.get("source_type") != source_type or not isinstance(details.get("source"), str)

@@ -23,6 +23,8 @@ def setup_v3(monkeypatch):
                 raise RuntimeError("simulated upstream failure")
             if state.get("unexpected_error"):
                 raise TypeError("simulated unexpected failure")
+            if state.get("malformed"):
+                raise ValueError("Malformed JSON response from GitHub API")
             if path.endswith("/actions/permissions"):
                 return state["probe_status"], {"enabled": True}
             if path.endswith("/protection"):
@@ -113,3 +115,11 @@ def test_v3_unexpected_error_releases_reservation(setup_v3):
     response = client.post("/api/v2/evaluations/gh-002", json={"owner": "example", "repository": "repo"})
     assert response.status_code == 500
     assert state["released"] == ["reservation"]
+
+
+def test_v3_malformed_upstream_evidence_is_unknown(setup_v3):
+    client, state = setup_v3
+    state["malformed"] = True
+    response = client.post("/api/v2/evaluations/gh-002", json={"owner": "example", "repository": "repo"})
+    assert response.status_code == 200
+    assert response.json()["status"] == "UNKNOWN"

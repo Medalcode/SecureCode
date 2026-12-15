@@ -119,21 +119,20 @@ class UrllibGitHubHttpClient:
             else:
                 response_context = urllib.request.urlopen(request, timeout=timeout)
             with response_context as response:
-                payload = json.loads(response.read().decode("utf-8"))
-                if not isinstance(payload, list):
-                    raise ValueError("Expected JSON array from GitHub API")
                 status = getattr(response, "status", None)
                 if not isinstance(status, int):
                     raise ValueError("GitHub API response did not include an HTTP status")
-                return status, payload
+                try:
+                    payload = json.loads(response.read().decode("utf-8"))
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    return status, None
+                return status, payload if isinstance(payload, list) else None
         except HTTPError as error:
             if error.code >= 500:
                 raise RuntimeError(f"GitHub API returned unexpected HTTP status: {error.code}") from error
             return error.code, None
         except URLError as error:
             raise RuntimeError(f"Network error connecting to GitHub API: {error.reason}") from error
-        except json.JSONDecodeError as error:
-            raise ValueError("Malformed JSON response from GitHub API") from error
 
 
 def github_http_client_from_environment() -> GitHubHttpClient:
