@@ -6,9 +6,11 @@ from securecode.engine.types import EvaluationStatus
 
 
 class Client:
-    def __init__(self, classic, rules=None, details=None, repo_status=200, branch_status=200, rules_status=200):
+    def __init__(self, classic, rules=None, details=None, repo_status=200, branch_status=200, rules_status=200, branch_data=None, permissions=None):
         self.classic, self.rules, self.details = classic, rules or [], details
         self.repo_status, self.branch_status, self.rules_status = repo_status, branch_status, rules_status
+        self.branch_data = branch_data or {}
+        self.permissions = permissions
 
     def get_json(self, path, headers):
         if path.endswith("/protection"):
@@ -16,8 +18,8 @@ class Client:
         if "/rulesets/" in path:
             return self.details if self.details is not None else (404, None)
         if "/branches/" in path:
-            return self.branch_status, {}
-        return self.repo_status, {"default_branch": "main"}
+            return self.branch_status, self.branch_data
+        return self.repo_status, {"default_branch": "main", "permissions": self.permissions}
 
     def get_json_list(self, path, headers):
         return self.rules_status, self.rules if self.rules_status == 200 else None
@@ -52,6 +54,13 @@ def test_ruleset_with_required_review_and_no_bypass():
     assert outcome(client)[1] == EvaluationStatus.PASS
 
 
+def test_verified_ruleset_can_establish_pass_without_classic_protection():
+    rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
+    details = (200, {"enforcement": "active", "bypass_actors": []})
+    assert outcome(Client((404, None), [rule], details, branch_data={"protected": True}))[1] == EvaluationStatus.PASS
+    assert outcome(Client((403, None), [rule], details, branch_data={"protected": True}))[1] == EvaluationStatus.UNKNOWN
+
+
 def test_ruleset_bypass_or_inaccessible_details_are_unknown():
     rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
     for details in ((200, {"enforcement": "active", "bypass_actors": [{"actor_id": 1}]}), (200, {"enforcement": "disabled", "bypass_actors": []}), (403, None)):
@@ -71,3 +80,15 @@ def test_incomplete_ruleset_parameters_do_not_become_fail():
 
 def test_unknown_rule_type_does_not_prove_absence():
     assert outcome(Client((200, {"required_pull_request_reviews": None}), [{"type": "future_rule"}]))[1] == EvaluationStatus.UNKNOWN
+
+
+def test_account_admin_metadata_does_not_prove_token_scope():
+    client = Client((404, None), branch_data={"protected": False}, permissions={"admin": True})
+    _, evidence = collect_effective_policy(client, "owner", "repo", {"Authorization": "Bearer test"})
+    assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
+    _, evidence = collect_effective_policy(client, "owner", "repo", {})
+    assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
+    for kwargs in ({"permissions": {"admin": False}}, {"permissions": None}, {"permissions": {"admin": True}, "branch_data": {}}, {"permissions": {"admin": True}, "branch_data": {"protected": False}, "rules_status": 403}):
+        options = {"branch_data": {"protected": False}, **kwargs}
+        _, evidence = collect_effective_policy(Client((404, None), **options), "owner", "repo", {"Authorization": "Bearer test"})
+        assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN

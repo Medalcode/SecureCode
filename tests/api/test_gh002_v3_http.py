@@ -15,17 +15,19 @@ def setup_v3(monkeypatch):
     monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
     api = importlib.import_module("securecode.api.app")
     github = importlib.import_module("securecode.adapters.github")
-    state = {"count": 1, "classic_status": 200}
+    state = {"count": 1, "classic_status": 200, "rules": [], "protected": True, "bypass": []}
 
     class Upstream:
         def get_json(self, path, headers):
             if path.endswith("/protection"):
                 return state["classic_status"], {"required_pull_request_reviews": {"required_approving_review_count": state["count"]}, "enforce_admins": {"enabled": True}}
+            if "/rulesets/" in path:
+                return 200, {"enforcement": "active", "bypass_actors": state["bypass"]}
             if "/branches/" in path:
-                return 200, {}
+                return 200, {"protected": state["protected"]}
             return 200, {"default_branch": "main"}
         def get_json_list(self, path, headers):
-            return 200, []
+            return 200, state["rules"]
 
     class MemoryRepo:
         def save_gh002_evaluation(self, **v):
@@ -61,3 +63,16 @@ def test_v3_http_integration(setup_v3, count, upstream_status, expected):
     assert data["rule"]["version"] == 3
     assert data["evidence"]["contract_version"] == "3.0"
     assert len(data["evidence"]["hash"]) == 64
+
+
+def test_v3_ruleset_only_and_bypass(setup_v3):
+    client, state = setup_v3
+    state["classic_status"] = 404
+    state["rules"] = [{"type": "pull_request", "parameters": {"required_approving_review_count": 1},
+                       "ruleset_id": 7, "ruleset_source_type": "Repository", "ruleset_source": "example/repo"}]
+    request = {"owner": "example", "repository": "repo"}
+    response = client.post("/api/v2/evaluations/gh-002", json=request)
+    assert response.status_code == 200 and response.json()["status"] == "PASS"
+    state["bypass"] = [{"actor_id": 1}]
+    response = client.post("/api/v2/evaluations/gh-002", json=request)
+    assert response.status_code == 200 and response.json()["status"] == "UNKNOWN"

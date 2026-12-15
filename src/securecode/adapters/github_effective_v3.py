@@ -51,7 +51,7 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
     if not isinstance(branch, str) or not branch.strip():
         return "", unknown
     branch_path = f"{base}/branches/{quote(branch, safe='')}"
-    branch_status, _ = client.get_json(branch_path, headers)
+    branch_status, branch_data = client.get_json(branch_path, headers)
     if branch_status != 200:
         return branch, unknown
 
@@ -123,6 +123,14 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
             bypass = None
         elif actors:
             bypass = True
+
+    # A verified applicable ruleset can independently establish the positive
+    # requirement even when no classic protection exists. The 404 is never
+    # treated as proof of absence, and 401/403 remain incomplete evidence.
+    if (classic_status == 404 and isinstance(branch_data, dict) and branch_data.get("protected") is True
+            and rules_complete and any(count >= 1 for count in counts) and bypass is False):
+        classic_complete = True
+
 
     evidence = normalize_observed_review_policies(
         branch_exists=True, classic_complete=classic_complete, rulesets_complete=rules_complete,
