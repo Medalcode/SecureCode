@@ -4,6 +4,8 @@ from typing import Protocol
 from urllib.parse import quote
 from securecode.domain.gh002_effective import EffectiveBranchEvidence, normalize_observed_review_policies
 
+NON_PR_RULE_TYPES = frozenset({"creation", "update", "deletion", "non_fast_forward", "required_linear_history", "required_signatures", "required_status_checks", "required_deployments", "merge_queue", "code_scanning", "workflows"})
+
 
 class GitHubArrayReader(Protocol):
     def get_json_list(self, path: str, headers: dict[str, str]) -> tuple[int, list | None]: ...
@@ -86,7 +88,10 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
     counts: list[int] = []
     checked_rulesets: set[tuple[str, int]] = set()
     for rule in rules:
-        if rule.get("type") != "pull_request":
+        rule_type = rule.get("type")
+        if rule_type != "pull_request":
+            if not isinstance(rule_type, str) or rule_type not in NON_PR_RULE_TYPES:
+                rules_complete = False
             continue
         params = rule.get("parameters")
         count = params.get("required_approving_review_count") if isinstance(params, dict) else None
@@ -110,7 +115,10 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
             bypass = None
             continue
         status, details = client.get_json(details_path, headers)
-        actors = details.get("bypass_actors") if status == 200 and isinstance(details, dict) else None
+        if status != 200 or not isinstance(details, dict) or details.get("enforcement") != "active":
+            bypass = None
+            continue
+        actors = details.get("bypass_actors")
         if not isinstance(actors, list):
             bypass = None
         elif actors:

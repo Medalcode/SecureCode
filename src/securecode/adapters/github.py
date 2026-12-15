@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 
 from securecode.models.gh001 import GH001Evidence
-from securecode.models.gh002 import GH002Evidence
+from securecode.models.gh002 import GH002Evidence, GH002EvidenceV3
 from securecode.models.gh003 import GH003Evidence
 
 PRODUCTION_GITHUB_API_BASE_URL = "https://api.github.com"
@@ -23,6 +23,9 @@ class GitHubHttpClient(Protocol):
 
     def get_json(self, path: str, headers: dict[str, str]) -> tuple[int, dict | None]:
         """Return a status and JSON object, or raise a transport error."""
+
+    def get_json_list(self, path: str, headers: dict[str, str]) -> tuple[int, list | None]:
+        """Return a status and JSON array, or raise a transport error."""
 
 
 def _github_timeout_seconds() -> float:
@@ -258,6 +261,15 @@ class GitHubSCMProvider:
         self, owner: str, repo: str, token: str | None = None,
     ) -> GH002Evidence:
         return get_gh002_evidence(owner, repo, token)
+
+    def get_gh002_effective_evidence(self, owner: str, repo: str, token: str | None = None) -> GH002EvidenceV3:
+        from dataclasses import asdict
+        from securecode.adapters.github_effective_v3 import collect_effective_policy
+        from securecode.domain.gh002_effective import evaluate_effective_branch
+        branch, facts = collect_effective_policy(github_http_client_from_environment(), owner, repo, _headers(token))
+        status = evaluate_effective_branch(facts).value
+        summary = {"PASS": True, "FAIL": False, "UNKNOWN": None}[status]
+        return GH002EvidenceV3(default_branch=branch, protection_enabled=summary, **asdict(facts))
 
     def get_gh003_evidence(
         self, owner: str, repo: str, branch: str, token: str | None = None,

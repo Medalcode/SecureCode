@@ -1,0 +1,8 @@
+{
+  "rule_id": "GH-002-EFFECTIVE-RULE",
+  "control_id": "GH-002",
+  "version": 3,
+  "active": true,
+  "allowlisted_fields": ["default_branch", "protection_enabled", "branch_exists", "evidence_complete", "pr_required", "review_required", "unbounded_bypass"],
+  "condition": {"field": "protection_enabled", "operator": "EQ", "value": true}
+}

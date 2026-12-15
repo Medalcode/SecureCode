@@ -48,22 +48,26 @@ def test_conservative_classic_and_access_cases(client, expected):
 
 def test_ruleset_with_required_review_and_no_bypass():
     rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
-    client = Client((200, {"required_pull_request_reviews": None}), [rule], (200, {"bypass_actors": []}))
+    client = Client((200, {"required_pull_request_reviews": None}), [rule], (200, {"enforcement": "active", "bypass_actors": []}))
     assert outcome(client)[1] == EvaluationStatus.PASS
 
 
 def test_ruleset_bypass_or_inaccessible_details_are_unknown():
     rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
-    for details in ((200, {"bypass_actors": [{"actor_id": 1}]}), (403, None)):
+    for details in ((200, {"enforcement": "active", "bypass_actors": [{"actor_id": 1}]}), (200, {"enforcement": "disabled", "bypass_actors": []}), (403, None)):
         assert outcome(Client((200, {"required_pull_request_reviews": None}), [rule], details))[1] == EvaluationStatus.UNKNOWN
 
 
 def test_multiple_rules_with_later_review_policy_are_combined():
     common = {"ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
     rules = [{"type": "deletion"}, {**common, "type": "pull_request", "parameters": {"required_approving_review_count": 1}}]
-    assert outcome(Client((200, {"required_pull_request_reviews": None}), rules, (200, {"bypass_actors": []})))[1] == EvaluationStatus.PASS
+    assert outcome(Client((200, {"required_pull_request_reviews": None}), rules, (200, {"enforcement": "active", "bypass_actors": []})))[1] == EvaluationStatus.PASS
 
 
 def test_incomplete_ruleset_parameters_do_not_become_fail():
     rule = {"type": "pull_request", "parameters": {}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
     assert outcome(Client((200, {"required_pull_request_reviews": None}), [rule], (200, {"bypass_actors": []})))[1] == EvaluationStatus.UNKNOWN
+
+
+def test_unknown_rule_type_does_not_prove_absence():
+    assert outcome(Client((200, {"required_pull_request_reviews": None}), [{"type": "future_rule"}]))[1] == EvaluationStatus.UNKNOWN

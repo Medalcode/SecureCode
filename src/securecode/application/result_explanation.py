@@ -15,7 +15,7 @@ from securecode.engine.evaluator import evaluate_gh002, get_rule_definition
 from securecode.engine.executor import evaluate_condition, evaluate_rule
 from securecode.engine.types import EvaluationStatus
 from securecode.models.gh001 import GH001Evidence
-from securecode.models.gh002 import GH002Evidence
+from securecode.models.gh002 import GH002Evidence, GH002EvidenceV3
 from securecode.models.gh003 import GH003Evidence
 from securecode.models.rules import AndCondition, Condition, RuleDefinition
 
@@ -151,7 +151,12 @@ def build_result_explanation(
     rule_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     stored_status = _status(status)
-    metadata = CONTROL_METADATA.get(control_id, {})
+    metadata = dict(CONTROL_METADATA.get(control_id, {}))
+    is_gh002_v3 = control_id == "GH-002" and isinstance(evidence, GH002EvidenceV3)
+    if is_gh002_v3:
+        metadata.update({"objective": "Evaluar PR obligatorio con revisión en la rama predeterminada.",
+                         "limitations": "Cobertura conservadora; reglas o bypass no observables producen UNKNOWN.",
+                         "unknown": "La evidencia disponible sobre políticas o bypass no permite decidir."})
     meaning, note = _status_meaning(stored_status)
     warnings: list[str] = []
 
@@ -244,8 +249,8 @@ def build_result_explanation(
         "assessment": {
             "control_id": control_id,
             "control_name": str(metadata.get("name", control_id)),
-            "scope": _CONTROL_SCOPE.get(control_id, "Alcance no disponible para este control."),
-            "evidence_description": _CONTROL_EVIDENCE.get(control_id, str(metadata.get("evidence", ""))),
+            "scope": "PR obligatorio y revisión requerida; no evalúa la calidad de revisión GH-001." if is_gh002_v3 else _CONTROL_SCOPE.get(control_id, "Alcance no disponible para este control."),
+            "evidence_description": "Rama, completitud, PR, revisión y bypass normalizados." if is_gh002_v3 else _CONTROL_EVIDENCE.get(control_id, str(metadata.get("evidence", ""))),
             "limitations": str(metadata.get("limitations", "")),
             "source": "GitHub API; evidencia normalizada y almacenada por SecureCode",
             "condition_counts": {"total": len(condition_results), **counts},

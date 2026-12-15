@@ -87,6 +87,19 @@ class GH002EvaluationResponse(BaseModel):
     explanation: dict[str, object] | None = None
 
 
+class GH002EvidenceV3Response(GH002EvidenceResponse):
+    contract_version: str
+    branch_exists: bool | None
+    evidence_complete: bool | None
+    pr_required: bool | None
+    review_required: bool | None
+    unbounded_bypass: bool | None
+
+
+class GH002EvaluationV3Response(GH002EvaluationResponse):
+    evidence: GH002EvidenceV3Response
+
+
 class GH003EvaluationRequest(GitHubBranchRequest):
     pass
 
