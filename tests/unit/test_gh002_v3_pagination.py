@@ -31,6 +31,17 @@ def test_page_limit_is_incomplete():
     assert read_active_branch_rules(client, "o", "r", "main", {}, max_pages=1) == ([], False)
 
 
+def test_exact_page_boundary_requires_empty_next_page():
+    client = FakeReader([(200, [{"type": "deletion"}] * 100), (200, [])])
+    rules, complete = read_active_branch_rules(client, "o", "r", "main", {})
+    assert complete and len(rules) == 100 and len(client.paths) == 2
+
+
+def test_zero_page_limit_is_rejected():
+    with pytest.raises(ValueError):
+        read_active_branch_rules(FakeReader([]), "o", "r", "main", {}, max_pages=0)
+
+
 def test_list_client_rejects_remote_paths_and_raises_for_server_errors(monkeypatch):
     from urllib.error import HTTPError
     from securecode.adapters.github import UrllibGitHubHttpClient
