@@ -35,6 +35,8 @@ def evaluate_gh001(evidence: GH001Evidence | None, rule_definition: RuleDefiniti
 
 def evaluate_gh002(evidence: GH002Evidence | None, rule_definition: RuleDefinition | None = None) -> EvaluationStatus:
     """Evaluate GH-002 using canonical rule configuration."""
+    if evidence is None or not isinstance(evidence.default_branch, str) or not evidence.default_branch.strip():
+        return EvaluationStatus.UNKNOWN
     rule_def = rule_definition or get_rule_definition("GH-002.json")
     return evaluate_rule(rule_def, evidence)
 
