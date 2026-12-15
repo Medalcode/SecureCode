@@ -52,7 +52,7 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
         return "", unknown
     branch_path = f"{base}/branches/{quote(branch, safe='')}"
     branch_status, branch_data = client.get_json(branch_path, headers)
-    if branch_status != 200:
+    if branch_status != 200 or not isinstance(branch_data, dict) or branch_data.get("name") != branch:
         return branch, unknown
 
     classic_status, classic = client.get_json(f"{branch_path}/protection", headers)
@@ -124,7 +124,10 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
             bypass = None
             continue
         status, details = client.get_json(details_path, headers)
-        if status != 200 or not isinstance(details, dict) or details.get("enforcement") != "active":
+        if (status != 200 or not isinstance(details, dict) or details.get("enforcement") != "active"
+                or type(details.get("id")) is not int or details.get("id") != rule_id
+                or details.get("source_type") != source_type or not isinstance(details.get("source"), str)
+                or details["source"].lower() != source.lower() or details.get("target") != "branch"):
             bypass = None
             continue
         actors = details.get("bypass_actors")

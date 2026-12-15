@@ -9,11 +9,13 @@ class Client:
     def __init__(self, classic, rules=None, details=None, repo_status=200, branch_status=200, rules_status=200, branch_data=None, permissions=None, probe=(403, None)):
         self.classic, self.rules, self.details = classic, rules or [], details
         self.repo_status, self.branch_status, self.rules_status = repo_status, branch_status, rules_status
-        self.branch_data = branch_data or {}
+        self.branch_data = {"name": "main", **(branch_data or {})}
         self.permissions = permissions
         self.probe = probe
+        self.paths = []
 
     def get_json(self, path, headers):
+        self.paths.append(path)
         if path.endswith("/actions/permissions"):
             return self.probe
         if path.endswith("/protection"):
@@ -37,6 +39,12 @@ def outcome(client):
     return branch, evaluate_effective_branch(evidence)
 
 
+def details(actors=None, **changes):
+    value = {"id": 9, "source": "owner/repo", "source_type": "Repository", "target": "branch", "enforcement": "active", "bypass_actors": actors or []}
+    value.update(changes)
+    return 200, value
+
+
 @pytest.mark.parametrize("client,expected", [
     (Client(classic()), EvaluationStatus.PASS),
     (Client(classic(0)), EvaluationStatus.FAIL),
@@ -53,29 +61,29 @@ def test_conservative_classic_and_access_cases(client, expected):
 
 def test_ruleset_with_required_review_and_no_bypass():
     rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
-    client = Client((200, {"required_pull_request_reviews": None}), [rule], (200, {"enforcement": "active", "bypass_actors": []}))
+    client = Client((200, {"required_pull_request_reviews": None}), [rule], details())
     assert outcome(client)[1] == EvaluationStatus.PASS
 
 
 def test_verified_ruleset_can_establish_pass_without_classic_protection():
     rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
-    details = (200, {"enforcement": "active", "bypass_actors": []})
-    client = Client((404, None), [rule], details, branch_data={"protected": True}, probe=(200, {"enabled": True}))
+    rule_details = details()
+    client = Client((404, None), [rule], rule_details, branch_data={"protected": True}, probe=(200, {"enabled": True}))
     _, evidence = collect_effective_policy(client, "owner", "repo", {"Authorization": "Bearer test"})
     assert evaluate_effective_branch(evidence) == EvaluationStatus.PASS
-    assert outcome(Client((403, None), [rule], details, branch_data={"protected": True}))[1] == EvaluationStatus.UNKNOWN
+    assert outcome(Client((403, None), [rule], rule_details, branch_data={"protected": True}))[1] == EvaluationStatus.UNKNOWN
 
 
 def test_ruleset_bypass_or_inaccessible_details_are_unknown():
     rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
-    for details in ((200, {"enforcement": "active", "bypass_actors": [{"actor_id": 1}]}), (200, {"enforcement": "disabled", "bypass_actors": []}), (403, None)):
-        assert outcome(Client((200, {"required_pull_request_reviews": None}), [rule], details))[1] == EvaluationStatus.UNKNOWN
+    for rule_details in (details([{"actor_id": 1}]), details(enforcement="disabled"), details(id=10), details(target="tag"), (403, None)):
+        assert outcome(Client((200, {"required_pull_request_reviews": None}), [rule], rule_details))[1] == EvaluationStatus.UNKNOWN
 
 
 def test_multiple_rules_with_later_review_policy_are_combined():
     common = {"ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
     rules = [{"type": "deletion"}, {**common, "type": "pull_request", "parameters": {"required_approving_review_count": 1}}]
-    assert outcome(Client((200, {"required_pull_request_reviews": None}), rules, (200, {"enforcement": "active", "bypass_actors": []})))[1] == EvaluationStatus.PASS
+    assert outcome(Client((200, {"required_pull_request_reviews": None}), rules, details()))[1] == EvaluationStatus.PASS
 
 
 def test_incomplete_ruleset_parameters_do_not_become_fail():
@@ -85,6 +93,19 @@ def test_incomplete_ruleset_parameters_do_not_become_fail():
 
 def test_unknown_rule_type_does_not_prove_absence():
     assert outcome(Client((200, {"required_pull_request_reviews": None}), [{"type": "future_rule"}]))[1] == EvaluationStatus.UNKNOWN
+
+
+def test_branch_response_must_identify_requested_default_branch():
+    assert outcome(Client(classic(), branch_data={"name": "other"}))[1] == EvaluationStatus.UNKNOWN
+
+
+def test_organization_ruleset_identity_and_source_are_checked():
+    rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Organization", "ruleset_source": "owner"}
+    client = Client((200, {"required_pull_request_reviews": None}), [rule], details(source="owner", source_type="Organization"))
+    assert outcome(client)[1] == EvaluationStatus.PASS
+    assert "/orgs/owner/rulesets/9" in client.paths
+    invalid = Client((200, {"required_pull_request_reviews": None}), [rule], details(source="different", source_type="Organization"))
+    assert outcome(invalid)[1] == EvaluationStatus.UNKNOWN
 
 
 def test_account_admin_metadata_does_not_prove_token_scope():

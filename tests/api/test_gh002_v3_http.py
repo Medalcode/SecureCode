@@ -26,9 +26,9 @@ def setup_v3(monkeypatch):
             if path.endswith("/protection"):
                 return state["classic_status"], {"required_pull_request_reviews": {"required_approving_review_count": state["count"]}, "enforce_admins": {"enabled": True}}
             if "/rulesets/" in path:
-                return 200, {"enforcement": "active", "bypass_actors": state["bypass"]}
+                return 200, {"id": 7, "source": "example/repo", "source_type": "Repository", "target": "branch", "enforcement": "active", "bypass_actors": state["bypass"]}
             if "/branches/" in path:
-                return 200, {"protected": state["protected"]}
+                return 200, {"name": "main", "protected": state["protected"]}
             return 200, {"default_branch": "main"}
         def get_json_list(self, path, headers):
             return 200, state["rules"]
