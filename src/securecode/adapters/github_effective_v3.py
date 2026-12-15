@@ -57,12 +57,12 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
 
     classic_status, classic = client.get_json(f"{branch_path}/protection", headers)
     classic_complete = classic_status == 200 and isinstance(classic, dict)
+    admin_read_confirmed = False
     # Positive control for the same documented Administration:read permission.
     # A 404 alone, a token string, or account-level admin metadata is not proof.
     if classic_status == 404 and headers.get("Authorization"):
         probe_status, probe = client.get_json(f"{base}/actions/permissions", headers)
-        if probe_status == 200 and isinstance(probe, dict) and type(probe.get("enabled")) is bool:
-            classic_complete = True
+        admin_read_confirmed = probe_status == 200 and isinstance(probe, dict) and type(probe.get("enabled")) is bool
     classic_count = None
     bypass: bool | None = False
     if classic_status == 200 and isinstance(classic, dict):
@@ -91,6 +91,9 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
                         bypass = True
 
     rules, rules_complete = read_active_branch_rules(client, owner, repo, branch, headers)
+    if isinstance(branch_data, dict) and branch_data.get("protected") is False and (classic_status == 200 or rules):
+        # Signals disagree, e.g. a policy changed during collection.
+        rules_complete = False
     counts: list[int] = []
     checked_rulesets: set[tuple[str, int]] = set()
     for rule in rules:
@@ -130,12 +133,12 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
         elif actors:
             bypass = True
 
-    # A verified applicable ruleset can independently establish the positive
-    # requirement even when no classic protection exists. The 404 is never
-    # treated as proof of absence, and 401/403 remain incomplete evidence.
-    if (classic_status == 404 and isinstance(branch_data, dict) and branch_data.get("protected") is True
-            and rules_complete and any(count >= 1 for count in counts) and bypass is False):
-        classic_complete = True
+    # A positive Administration:read control makes a classic 404 interpretable
+    # only if branch metadata and the complete active-rules result agree.
+    if classic_status == 404 and admin_read_confirmed and rules_complete and isinstance(branch_data, dict):
+        protected = branch_data.get("protected")
+        if (protected is False and not rules) or (protected is True and bool(rules)):
+            classic_complete = True
 
 
     evidence = normalize_observed_review_policies(

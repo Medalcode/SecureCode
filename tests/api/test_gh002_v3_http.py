@@ -19,6 +19,8 @@ def setup_v3(monkeypatch):
 
     class Upstream:
         def get_json(self, path, headers):
+            if state.get("transport_error"):
+                raise RuntimeError("simulated upstream failure")
             if path.endswith("/actions/permissions"):
                 return state["probe_status"], {"enabled": True}
             if path.endswith("/protection"):
@@ -71,6 +73,7 @@ def test_v3_http_integration(setup_v3, count, upstream_status, expected):
 def test_v3_ruleset_only_and_bypass(setup_v3):
     client, state = setup_v3
     state["classic_status"] = 404
+    state["probe_status"] = 200
     state["rules"] = [{"type": "pull_request", "parameters": {"required_approving_review_count": 1},
                        "ruleset_id": 7, "ruleset_source_type": "Repository", "ruleset_source": "example/repo"}]
     request = {"owner": "example", "repository": "repo"}
@@ -90,3 +93,10 @@ def test_v3_http_confirmed_absence_and_limited_permissions(setup_v3):
     state["probe_status"] = 403
     response = client.post("/api/v2/evaluations/gh-002", json=request)
     assert response.status_code == 200 and response.json()["status"] == "UNKNOWN"
+
+
+def test_v3_transport_failure_is_http_502(setup_v3):
+    client, state = setup_v3
+    state["transport_error"] = True
+    response = client.post("/api/v2/evaluations/gh-002", json={"owner": "example", "repository": "repo"})
+    assert response.status_code == 502

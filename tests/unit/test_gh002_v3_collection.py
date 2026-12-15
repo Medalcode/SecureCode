@@ -60,7 +60,9 @@ def test_ruleset_with_required_review_and_no_bypass():
 def test_verified_ruleset_can_establish_pass_without_classic_protection():
     rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Repository", "ruleset_source": "owner/repo"}
     details = (200, {"enforcement": "active", "bypass_actors": []})
-    assert outcome(Client((404, None), [rule], details, branch_data={"protected": True}))[1] == EvaluationStatus.PASS
+    client = Client((404, None), [rule], details, branch_data={"protected": True}, probe=(200, {"enabled": True}))
+    _, evidence = collect_effective_policy(client, "owner", "repo", {"Authorization": "Bearer test"})
+    assert evaluate_effective_branch(evidence) == EvaluationStatus.PASS
     assert outcome(Client((403, None), [rule], details, branch_data={"protected": True}))[1] == EvaluationStatus.UNKNOWN
 
 
@@ -106,3 +108,20 @@ def test_404_with_positive_admin_read_probe_and_complete_rules_can_confirm_absen
         options = {"probe": (200, {"enabled": True}), **kwargs}
         _, evidence = collect_effective_policy(Client((404, None), **options), "owner", "repo", {"Authorization": "Bearer test"})
         assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
+
+
+@pytest.mark.parametrize("branch_data,rules", [({"protected": True}, []), ({"protected": False}, [{"type": "deletion"}]), ({}, [])])
+def test_404_conflicting_or_missing_branch_metadata_is_unknown(branch_data, rules):
+    client = Client((404, None), rules, branch_data=branch_data, probe=(200, {"enabled": True}))
+    _, evidence = collect_effective_policy(client, "owner", "repo", {"Authorization": "Bearer test"})
+    assert evaluate_effective_branch(evidence) == EvaluationStatus.UNKNOWN
+
+
+def test_deletion_only_with_verified_classic_absence_is_fail():
+    client = Client((404, None), [{"type": "deletion"}], branch_data={"protected": True}, probe=(200, {"enabled": True}))
+    _, evidence = collect_effective_policy(client, "owner", "repo", {"Authorization": "Bearer test"})
+    assert evaluate_effective_branch(evidence) == EvaluationStatus.FAIL
+
+
+def test_contradictory_branch_and_classic_signals_are_unknown():
+    assert outcome(Client(classic(), branch_data={"protected": False}))[1] == EvaluationStatus.UNKNOWN
