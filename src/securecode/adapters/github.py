@@ -9,7 +9,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 
 from securecode.models.gh001 import GH001Evidence
-from securecode.models.gh002 import GH002Evidence
+from securecode.models.gh002 import GH002Evidence, GH002EvidenceV3
 from securecode.models.gh003 import GH003Evidence
 
 PRODUCTION_GITHUB_API_BASE_URL = "https://api.github.com"
@@ -23,6 +23,9 @@ class GitHubHttpClient(Protocol):
 
     def get_json(self, path: str, headers: dict[str, str]) -> tuple[int, dict | None]:
         """Return a status and JSON object, or raise a transport error."""
+
+    def get_json_list(self, path: str, headers: dict[str, str]) -> tuple[int, list | None]:
+        """Return a status and JSON array, or raise a transport error."""
 
 
 def _github_timeout_seconds() -> float:
@@ -103,6 +106,33 @@ class UrllibGitHubHttpClient:
             raise RuntimeError(f"Network error connecting to GitHub API: {error.reason}") from error
         except json.JSONDecodeError as error:
             raise ValueError("Malformed JSON response from GitHub API") from error
+
+    def get_json_list(self, path: str, headers: dict[str, str]) -> tuple[int, list | None]:
+        """Read a JSON array from the fixed origin; never follow caller-supplied URLs."""
+        if not path.startswith("/") or path.startswith("//"):
+            raise ValueError("GitHub API path must be an absolute path, not a URL.")
+        request = urllib.request.Request(f"{self.base_url.rstrip('/')}{path}", headers=headers)
+        timeout = _github_timeout_seconds()
+        try:
+            if self.base_url.rstrip("/") == LOCAL_TEST_GITHUB_API_BASE_URL:
+                response_context = urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=timeout)
+            else:
+                response_context = urllib.request.urlopen(request, timeout=timeout)
+            with response_context as response:
+                status = getattr(response, "status", None)
+                if not isinstance(status, int):
+                    raise ValueError("GitHub API response did not include an HTTP status")
+                try:
+                    payload = json.loads(response.read().decode("utf-8"))
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    return status, None
+                return status, payload if isinstance(payload, list) else None
+        except HTTPError as error:
+            if error.code >= 500:
+                raise RuntimeError(f"GitHub API returned unexpected HTTP status: {error.code}") from error
+            return error.code, None
+        except URLError as error:
+            raise RuntimeError(f"Network error connecting to GitHub API: {error.reason}") from error
 
 
 def github_http_client_from_environment() -> GitHubHttpClient:
@@ -230,6 +260,15 @@ class GitHubSCMProvider:
         self, owner: str, repo: str, token: str | None = None,
     ) -> GH002Evidence:
         return get_gh002_evidence(owner, repo, token)
+
+    def get_gh002_effective_evidence(self, owner: str, repo: str, token: str | None = None) -> GH002EvidenceV3:
+        from dataclasses import asdict
+        from securecode.adapters.github_effective_v3 import collect_effective_policy
+        from securecode.domain.gh002_effective import evaluate_effective_branch
+        branch, facts = collect_effective_policy(github_http_client_from_environment(), owner, repo, _headers(token))
+        status = evaluate_effective_branch(facts).value
+        summary = {"PASS": True, "FAIL": False, "UNKNOWN": None}[status]
+        return GH002EvidenceV3(default_branch=branch, protection_enabled=summary, **asdict(facts))
 
     def get_gh003_evidence(
         self, owner: str, repo: str, branch: str, token: str | None = None,

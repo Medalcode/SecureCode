@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from securecode.adapters.postgres.models import Base, EvaluationRecord
 from securecode.adapters.postgres.repository import PostgresEvaluationRepository
 from securecode.models.gh001 import GH001Evidence
-from securecode.models.gh002 import GH002Evidence
+from securecode.models.gh002 import GH002Evidence, GH002EvidenceV3
 from securecode.models.gh003 import GH003Evidence
 from securecode.engine.evaluator import EvaluationStatus
 
@@ -112,6 +112,29 @@ def test_persist_and_retrieve_gh002(repo):
     assert persisted is not None
     assert persisted.control_id == "GH-002"
     assert persisted.reconstructed_evidence == evidence
+
+
+@pytest.mark.parametrize("summary,exists,complete,pr,review,bypass,status", [
+    (True, True, True, True, True, False, EvaluationStatus.PASS),
+    (False, True, True, False, False, False, EvaluationStatus.FAIL),
+    (None, True, False, None, None, None, EvaluationStatus.UNKNOWN),
+])
+def test_persist_and_retrieve_gh002_v3(repo, summary, exists, complete, pr, review, bypass, status):
+    evaluation_id = uuid4()
+    evidence = GH002EvidenceV3(default_branch="main", protection_enabled=summary, branch_exists=exists,
+                               evidence_complete=complete, pr_required=pr, review_required=review, unbounded_bypass=bypass)
+    repo.save_gh002_evaluation(evaluation_id=evaluation_id, evidence_id=uuid4(), evidence=evidence, status=status,
+                               source_repository="owner/repo", source_branch="main",
+                               collected_at=datetime.now(timezone.utc), evaluated_at=datetime.now(timezone.utc))
+    restored = repo.get_evaluation(evaluation_id).reconstructed_evidence
+    assert restored == evidence
+    assert restored.canonical_hash() == evidence.canonical_hash()
+
+
+def test_gh002_v3_rejects_inconsistent_summary():
+    with pytest.raises(ValueError):
+        GH002EvidenceV3(default_branch="main", protection_enabled=True, branch_exists=True,
+                        evidence_complete=False, pr_required=True, review_required=True, unbounded_bypass=None)
 
 
 def test_persist_and_retrieve_gh003(repo):

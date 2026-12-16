@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import time
+from dataclasses import asdict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
@@ -2546,6 +2547,9 @@ def _evaluation_evidence_fields(persisted: PersistedEvaluation) -> dict[str, obj
             "dismiss_stale_reviews": reconstructed.dismiss_stale_reviews,
         }
     if persisted.control_id == "GH-002" and isinstance(reconstructed, GH002Evidence):
+        from securecode.models.gh002 import GH002EvidenceV3
+        if isinstance(reconstructed, GH002EvidenceV3):
+            return asdict(reconstructed)
         return {
             "default_branch": reconstructed.default_branch,
             "protection_enabled": reconstructed.protection_enabled,
@@ -2811,12 +2815,15 @@ from securecode.api.schemas import (
     GH002EvaluationRequest,
     GH002EvaluationResponse,
     GH002EvidenceResponse,
+    GH002EvaluationV3Response,
+    GH002EvidenceV3Response,
     GH003EvaluationRequest,
     GH003EvaluationResponse,
     GH003EvidenceResponse,
 )
 from securecode.application.evaluate_and_store import (
     evaluate_and_store_gh002,
+    evaluate_and_store_gh002_v3,
     evaluate_and_store_gh003,
 )
 
@@ -2899,6 +2906,53 @@ def evaluate_gh002_endpoint(
         evaluated_at=persisted.evaluated_at.isoformat(),
         explanation=explanation
     )
+
+
+@app.post("/api/v2/evaluations/gh-002", response_model=GH002EvaluationV3Response)
+def evaluate_gh002_v3_endpoint(
+    request: GH002EvaluationRequest, http_request: Request,
+    session: Session = Depends(get_db_session), github_token: str = Depends(get_github_token),
+    current_user: User = Depends(get_current_user),
+):
+    """Evaluate the versioned effective-protection contract."""
+    from securecode.models.gh002 import GH002EvidenceV3
+    started = time.perf_counter()
+    _require_repository_authorization(session, current_user, request.owner, request.repository)
+    repo = PostgresEvaluationRepository_Dependency_Wrapper(session)
+    reservation_id = _reserve_trial_evaluation(session, current_user, f"{request.owner}/{request.repository}", http_request.headers.get("Idempotency-Key"))
+    try:
+        persisted = evaluate_and_store_gh002_v3(owner=request.owner, repo=request.repository, token=github_token,
+            repository=repo, requested_by_user_id=current_user.id, scm_provider=GitHubSCMProvider())
+        _complete_trial_evaluation(session, reservation_id, persisted.id)
+        _record_evaluation_success("GH-002", persisted, started)
+    except ValueError as error:
+        _release_trial_evaluation(session, reservation_id)
+        _record_evaluation_error("GH-002", error, started)
+        raise HTTPException(status_code=422, detail="Invalid evidence acquired") from error
+    except RuntimeError as error:
+        _release_trial_evaluation(session, reservation_id)
+        _record_evaluation_error("GH-002", error, started)
+        raise HTTPException(status_code=502, detail="Infrastructure or upstream communication failure") from error
+    except Exception as error:
+        _release_trial_evaluation(session, reservation_id)
+        _record_evaluation_error("GH-002", error, started)
+        raise HTTPException(status_code=500, detail="Internal Server Error") from error
+    evidence = persisted.reconstructed_evidence
+    if not isinstance(evidence, GH002EvidenceV3):
+        raise HTTPException(status_code=500, detail="Stored GH-002 v3 evidence is inconsistent")
+    evidence_hash = evidence.canonical_hash()
+    explanation = build_result_explanation(control_id=persisted.control_id, rule_id=persisted.rule_id,
+        rule_version=persisted.rule_version, status=persisted.status, evidence=evidence, evidence_hash=evidence_hash,
+        rule_snapshot=persisted.rule_snapshot)
+    return GH002EvaluationV3Response(evaluation_id=str(persisted.id), control_id=persisted.control_id,
+        rule=RuleResponse(id=persisted.rule_id, version=persisted.rule_version) if persisted.rule_id and persisted.rule_version else None,
+        status=persisted.status.name, source=SourceResponse(type=persisted.source_type,
+        repository=persisted.source_repository, branch=persisted.source_branch),
+        evidence=GH002EvidenceV3Response(default_branch=evidence.default_branch, protection_enabled=evidence.protection_enabled,
+            hash=evidence_hash, contract_version=evidence.contract_version, branch_exists=evidence.branch_exists,
+            evidence_complete=evidence.evidence_complete, pr_required=evidence.pr_required,
+            review_required=evidence.review_required, unbounded_bypass=evidence.unbounded_bypass),
+        collected_at=persisted.collected_at.isoformat(), evaluated_at=persisted.evaluated_at.isoformat(), explanation=explanation)
 
 
 @app.post("/api/v1/evaluations/gh-003", response_model=GH003EvaluationResponse)
