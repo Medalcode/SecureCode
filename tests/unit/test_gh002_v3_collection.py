@@ -108,6 +108,38 @@ def test_organization_ruleset_identity_and_source_are_checked():
     assert outcome(invalid)[1] == EvaluationStatus.UNKNOWN
 
 
+def test_ruleset_from_another_organization_does_not_prove_protection():
+    rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Organization", "ruleset_source": "other-org"}
+    client = Client((200, {"required_pull_request_reviews": None}), [rule], details(source="other-org", source_type="Organization"))
+    assert outcome(client)[1] == EvaluationStatus.UNKNOWN
+    assert "/orgs/other-org/rulesets/9" not in client.paths
+
+
+@pytest.mark.parametrize("details_response", [
+    (403, None),
+    (404, None),
+    details(source="owner", source_type="Organization", bypass_actors=None),
+    details(source="owner", source_type="Organization", bypass_actors=[{"actor_id": 1, "actor_type": "Team"}]),
+])
+def test_inherited_ruleset_with_unavailable_bypass_is_unknown(details_response):
+    rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Organization", "ruleset_source": "owner"}
+    client = Client((200, {"required_pull_request_reviews": None}), [rule], details_response)
+    assert outcome(client)[1] == EvaluationStatus.UNKNOWN
+
+
+@pytest.mark.parametrize("denied", ["repo", "branch", "classic", "rules", "organization"])
+def test_sso_access_denial_at_any_required_stage_is_unknown(denied):
+    rule = {"type": "pull_request", "parameters": {"required_approving_review_count": 1}, "ruleset_id": 9, "ruleset_source_type": "Organization", "ruleset_source": "owner"}
+    client = Client(
+        (403, None) if denied == "classic" else (200, {"required_pull_request_reviews": None}),
+        [rule], (403, None) if denied == "organization" else details(source="owner", source_type="Organization"),
+        repo_status=403 if denied == "repo" else 200,
+        branch_status=403 if denied == "branch" else 200,
+        rules_status=403 if denied == "rules" else 200,
+    )
+    assert outcome(client)[1] == EvaluationStatus.UNKNOWN
+
+
 def test_account_admin_metadata_does_not_prove_token_scope():
     client = Client((404, None), branch_data={"protected": False}, permissions={"admin": True})
     _, evidence = collect_effective_policy(client, "owner", "repo", {"Authorization": "Bearer test"})
