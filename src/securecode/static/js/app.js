@@ -53,11 +53,11 @@
       {
         control_id: 'GH-002',
         name: 'Default Branch Protection',
-        description: 'Exige que la rama por defecto del repositorio cuente con protección de rama habilitada.',
-        short_description: 'Protección activa en la rama por defecto',
+        description: 'Exige PR y al menos una revisión en la rama predeterminada, con evidencia completa y sin bypass no acotado observable.',
+        short_description: 'PR y revisión obligatorios (v3)',
         branch_required: false,
-        rule_file: 'rules/GH-002.json',
-        operators: 'protection_enabled EQ true'
+        rule_file: 'src/securecode/rules/GH-002-V3.json',
+        operators: 'PR requerido, revisión requerida y ausencia de bypass no acotado'
       },
       {
         control_id: 'GH-003',
@@ -646,7 +646,10 @@
   // --- Ejecución de la Petición al Backend ---
   async function executeEvaluation(controlId, owner, repo, branch, signal) {
     const needsBranch = getSelectedRule()?.branch_required === true;
-    const endpoint = `/api/v1/evaluations/${controlId.toLowerCase()}`;
+    // GH-002 v3 evaluates effective review protection, not the legacy flag.
+    const endpoint = controlId === 'GH-002'
+      ? '/api/v2/evaluations/gh-002'
+      : `/api/v1/evaluations/${controlId.toLowerCase()}`;
     const payload = needsBranch
       ? { owner, repository: repo, branch: branch || 'main' }
       : { owner, repository: repo };
