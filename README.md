@@ -9,7 +9,7 @@ Desarrollada mediante metodología **SDD (Specification-Driven Development)**, a
 ## Capacidades Implementadas
 
 - **GH-001 (Branch Protection Required Approvals & Stale Dismissal)**: Motor de evaluación determinista con umbrales estrictos de aprobación por pares y descarte de aprobaciones obsoletas.
-- **GH-002 (Default Branch Protection Enabled)**: Motor de evaluación determinista que valida si la rama principal del repositorio se encuentra protegida contra sobreescrituras directas.
+- **GH-002 (Protección efectiva de la rama predeterminada, v3)**: verifica PR obligatorio y al menos una revisión, con evidencia completa y sin bypass no acotado observable. La consola usa `POST /api/v2/evaluations/gh-002`; la API v1 permanece compatible con el control histórico.
 - **GH-003 (Signed Commits Required)**: Motor de evaluación determinista que verifica si la rama auditada exige commits firmados.
 - **Adaptadores GitHub REST API**: Adquisición y normalización de evidencia en tiempo real con degradación elegante ante estados no observables (*tri-state*: `PASS`, `FAIL`, `UNKNOWN`).
 - **Persistencia auditable en PostgreSQL**: Almacenamiento auditable con trazabilidad criptográfica (hashing canónico SHA-256 de evidencia cruda), integridad referencial estricta y migraciones versionadas con Alembic.
@@ -25,6 +25,17 @@ Desarrollada mediante metodología **SDD (Specification-Driven Development)**, a
 - **Suite de Pruebas**: la cifra vigente se obtiene exclusivamente ejecutando `pytest -q`; no se publica un total fijo en el README porque evoluciona con cada control y migración.
 - **Cobertura de Código**: se mide en CI con `pytest-cov`; consulte el artefacto de la ejecución vigente, no una cifra histórica.
 - **Rendimiento de Carga (Locust)**: la evidencia ES2 histórica no representa capacidad de producción. Existe una medición local posterior de 900 evaluaciones con simulador loopback, registrada en `docs/evidence/2026-11-13/`; no mide GitHub, Cloud Run ni costos cloud reales.
+
+---
+
+## Validación de GH-002 v3 — 2026-12-19
+
+- Implementación integrada en el producto: [PR #35](https://github.com/Medalcode/SecureCode/pull/35) y pruebas simuladas de origen organizacional y SSO en [PR #36](https://github.com/Medalcode/SecureCode/pull/36).
+- Benchmark externo al repositorio del producto: [GroundTruth, commit 996d858](https://github.com/forgerb/SecureCode-GroundTruth/commit/996d8584f1520e5e6125b8f5784ef7a31f50becd), [CI](https://github.com/forgerb/SecureCode-GroundTruth/actions/runs/49717276511). El benchmark v2 conserva 208/208 casos (105 GH-001, 100 GH-002 legado y 3 GH-003). Para GH-002 v3 se registran 15/15 casos de dominio, 20/20 HTTP simulados y 9/9 del piloto en las revisiones de producto fijadas por ese benchmark. El benchmark histórico v1 registra 191/205 coincidencias; sus 14 discrepancias GH-001 se conservan y no se reetiquetan.
+- Alcance: las pruebas simuladas y el piloto no acreditan validación integral de rulesets organizacionales y SSO reales. No se ha medido una comparación con la línea base manual ni se dispone de revisión externa independiente. La separación de repositorios aporta trazabilidad, no independencia del evaluador.
+- La integración de código y el CI no acreditan despliegue. La última revisión servida en Cloud Run debe comprobarse por separado, con identificación inequívoca de la imagen y pruebas de humo.
+
+Para la semántica y límites del control, consultar [GH-002 v3](docs/specs/GH-002-V3.md).
 
 ---
 

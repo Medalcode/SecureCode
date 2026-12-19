@@ -1,4 +1,4 @@
-"""Experimental v3 normalized GH-002 semantics, not wired to production routes."""
+"""GH-002 v3 normalized semantics for the versioned API route."""
 
 from dataclasses import dataclass
 
