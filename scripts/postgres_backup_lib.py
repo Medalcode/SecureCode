@@ -51,6 +51,7 @@ BACKUP_TABLES = (
     "users",
 )
 OUTBOX_BACKUP_TABLES = BACKUP_TABLES + ("evidence_backup_outbox",)
+COMMERCIAL_BACKUP_TABLES = OUTBOX_BACKUP_TABLES + ("commercial_subscriptions",)
 LEGACY_BACKUP_HEADS = frozenset({
     '7409c81f5bf7', '4d932f877ae7', '1bfdcaee6d14', 'd3e7a1b9c204',
     'a6e8c5f1d903', 'c7f9a2e4b105', 'e8a1d3c6f207', 'f9b2e4a7c308',
@@ -533,8 +534,12 @@ def verify_manifest(manifest: Mapping[str, Any], backup_path: Path) -> dict[str,
     if not isinstance(source, Mapping) or not source.get("alembic_head"):
         raise BackupVerificationError("Manifest source metadata is incomplete")
     fingerprints = manifest.get("table_fingerprints")
-    allowed_sets = [set(OUTBOX_BACKUP_TABLES)]
-    if source['alembic_head'] in LEGACY_BACKUP_HEADS:
+    head = source['alembic_head']
+    if head in LEGACY_BACKUP_HEADS or head == 'f23a9c418d20':
+        allowed_sets = [set(OUTBOX_BACKUP_TABLES)]
+    else:
+        allowed_sets = [set(COMMERCIAL_BACKUP_TABLES)]
+    if head in LEGACY_BACKUP_HEADS:
         allowed_sets.append(set(BACKUP_TABLES))
     if not isinstance(fingerprints, dict) or set(fingerprints) not in allowed_sets:
         raise BackupVerificationError("Manifest table fingerprints are incomplete")
@@ -569,7 +574,9 @@ def create_backup(
     if tool_major(dump_version) != int(info["major"]):
         raise RuntimeError("pg_dump major version must match the PostgreSQL server major version")
     head = alembic_head(parsed)
-    tables = BACKUP_TABLES if head in LEGACY_BACKUP_HEADS and head != 'e9f1a3b5c7d9' else OUTBOX_BACKUP_TABLES
+    tables = (BACKUP_TABLES if head in LEGACY_BACKUP_HEADS and head != 'e9f1a3b5c7d9'
+              else OUTBOX_BACKUP_TABLES if head in LEGACY_BACKUP_HEADS or head == 'f23a9c418d20'
+              else COMMERCIAL_BACKUP_TABLES)
     fingerprints = table_fingerprints(parsed, tables)
     integrity = referential_integrity(parsed, tables)
     if integrity["violations"]:
@@ -732,7 +739,8 @@ def restore_backup(
     if restored_head != verified["alembic_head"]:
         raise BackupVerificationError("Restored Alembic head does not match the backup manifest")
     expected_fingerprints = manifest["table_fingerprints"]
-    tables = OUTBOX_BACKUP_TABLES if 'evidence_backup_outbox' in expected_fingerprints else BACKUP_TABLES
+    tables = (COMMERCIAL_BACKUP_TABLES if 'commercial_subscriptions' in expected_fingerprints
+              else OUTBOX_BACKUP_TABLES if 'evidence_backup_outbox' in expected_fingerprints else BACKUP_TABLES)
     restored_fingerprints = table_fingerprints(target, tables)
     mismatches = {
         table: {

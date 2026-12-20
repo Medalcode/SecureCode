@@ -21,6 +21,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from securecode.adapters.postgres.models import (
+    CommercialSubscription,
     EnterpriseTrial,
     EnterpriseTrialRepository,
     EnterpriseTrialUsage,
@@ -43,7 +44,7 @@ from securecode.adapters.postgres.models import (
 from securecode.api.security import hash_password
 from securecode.api.service_documents import current_onboarding_package
 
-EXPECTED_HEAD = "f23a9c418d20"
+EXPECTED_HEAD = "a6c39182d740"
 FIXTURE_NAMES = ("SecureCode Backup Fixture Org A", "SecureCode Backup Fixture Org B")
 
 
@@ -213,6 +214,9 @@ def seed_synthetic_dataset(
                 )
         session.add_all(memberships)
         session.add_all(authorizations)
+        session.add(CommercialSubscription(user_id=owners[0].id, plan_id='pro', amount_clp=25000,
+                    starts_on=started.date(), ends_on=(started + timedelta(days=30)).date(),
+                    next_due_on=(started + timedelta(days=10)).date(), created_at=started, created_by=owners[0].id))
         session.add_all(settings)
         session.add_all(finops)
         session.add_all(subscriptions)
