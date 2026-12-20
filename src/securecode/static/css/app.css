@@ -1376,7 +1376,7 @@ body {
 .system-status-indicator { border: 1px solid #c4ead2; background: #effbf3; color: #0b6a49; padding: 7px 11px; border-radius: 999px; }
 .btn-theme-toggle { border-radius: 999px; }
 
-.content-area { max-width: 1320px; width: 100%; margin: 0 auto; padding: 54px 52px 72px; }
+.content-area { width: 100%; margin: 0; padding: 54px 52px 72px; }
 .evaluator-hero { max-width: 800px; margin-bottom: 34px; }
 .eyebrow, .section-kicker {
   display: inline-flex;
@@ -1652,6 +1652,11 @@ body {
 
 /* Admin navigation and narrow-screen tables. */
 .main-wrapper, .content-area, .view-panel { min-width: 0; }
+.header-account { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.header-account .user-profile { border: 0; background: transparent; color: inherit; text-align: left; font: inherit; min-width: 0; }
+.header-account .user-avatar { flex-shrink: 0; }
+.header-account .user-info { min-width: 0; max-width: 190px; }
+.header-account .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-chevron { margin-left: auto; transition: transform .2s ease; }
 [aria-expanded="true"] .admin-chevron { transform: rotate(180deg); }
 .sidebar-nav .admin-submenu { padding: 2px 0 8px 35px; }
@@ -1659,6 +1664,13 @@ body {
 .sidebar-nav .admin-submenu button { display: block; width: 100%; padding: 9px 12px; border: 0; border-radius: 9px; text-align: left; font: inherit; color: var(--text-muted); background: transparent; cursor: pointer; }
 .sidebar-nav .admin-submenu button:hover, .sidebar-nav .admin-submenu button[aria-current="page"] { color: var(--accent-primary); background: var(--bg-surface-hover); }
 @media (max-width: 768px) {
+  .header-right { gap: 6px; min-width: 0; }
+  .header-left { min-width: 0; gap: 6px; }
+  .page-title-badge { display: none; }
+  .system-status-indicator { display: none; }
+  .header-account .user-info { max-width: 105px; }
+  .header-account .user-role { display: none; }
+  .btn-theme-toggle span { display: none; }
   #view-admin .modern-table { min-width: 0; display: block; }
   #view-admin .modern-table thead { display: none; }
   #view-admin .modern-table tbody, #view-admin .modern-table tr, #view-admin .modern-table td { display: block; width: 100%; }

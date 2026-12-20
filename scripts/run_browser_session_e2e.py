@@ -89,6 +89,8 @@ def main() -> None:
             )
             assert page.evaluate("localStorage.getItem('securecode_token')") is None
             assert page.evaluate("document.querySelector('#userProfileName').textContent") == _USERNAME
+            assert page.locator('.top-header #btnOpenLogin').is_visible()
+            assert page.evaluate("() => { const e = document.querySelector('.content-area'); const before = document.querySelector('#btnOpenLogin').getBoundingClientRect().top; e.scrollTop = 300; return document.querySelector('#btnOpenLogin').getBoundingClientRect().top === before; }")
 
             page.route("**/api/v1/github/repositories/forgerb/SecureCode-GroundTruth/branches", lambda route: route.fulfill(json={"default_branch": "main", "branches": ["main", "feat/gh002-effective-oracle", "gt-experiment-unprotected"]}))
             page.fill("#repoInput", "forgerb/SecureCode-GroundTruth")
@@ -108,6 +110,7 @@ def main() -> None:
             assert "period_start=2026-01-01" in finance_info.value.url
             assert context.request.get(f"{base_url}/api/v1/admin/finance/export?period_start=2026-01-01&period_end=2026-12-31").status == 200
             page.set_viewport_size({"width": 390, "height": 800})
+            assert page.locator('.top-header #btnOpenLogin').is_visible()
             page.click('#btnToggleSidebar')
             page.click('[data-admin-target="users"]')
             assert page.locator('#adminUserManagement').is_visible()

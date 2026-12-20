@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261220-responsive-admin-v2">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261220-header-account">
 </head>
 <body>
 
@@ -96,16 +96,6 @@
         <!-- Renderizado dinámicamente con JavaScript -->
       </div>
 
-      <div class="sidebar-footer">
-        <div class="user-profile" id="btnOpenLogin">
-          <div class="user-avatar" id="userAvatarInitial">?</div>
-          <div class="user-info">
-            <span class="user-name" id="userProfileName">Iniciar sesión</span>
-            <span class="user-role" id="userProfileRole">Acceso seguro requerido</span>
-          </div>
-        </div>
-        <button type="button" class="btn-logout" id="btnLogout" hidden aria-label="Cerrar sesión">Cerrar sesión</button>
-      </div>
     </aside>
 
     <!-- Contenedor Principal -->
@@ -144,6 +134,13 @@
             </svg>
             <span id="currentThemeText">Tema</span>
           </button>
+          <div class="header-account">
+            <button type="button" class="user-profile" id="btnOpenLogin">
+              <span class="user-avatar" id="userAvatarInitial">?</span>
+              <span class="user-info"><span class="user-name" id="userProfileName">Iniciar sesión</span><span class="user-role" id="userProfileRole">Acceso seguro requerido</span></span>
+            </button>
+            <button type="button" class="btn-logout" id="btnLogout" hidden aria-label="Cerrar sesión">Cerrar sesión</button>
+          </div>
         </div>
       </header>
 
