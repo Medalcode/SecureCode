@@ -96,6 +96,8 @@ def main() -> None:
             page.fill("#branchInput", "gt-experiment-unprotected")
             assert page.input_value("#branchInput") == "gt-experiment-unprotected"
             page.click('[data-view="admin"]')
+            page.locator('#adminSubmenu summary').click()
+            page.click('[data-admin-target="finance"]')
             page.wait_for_selector("#adminFinancePanel:not([hidden])")
             assert page.inner_text("#financeRevenue") == "No disponible"
             page.fill("#financeStart", "2026-01-01")
@@ -105,6 +107,13 @@ def main() -> None:
             assert finance_info.value.status == 200
             assert "period_start=2026-01-01" in finance_info.value.url
             assert context.request.get(f"{base_url}/api/v1/admin/finance/export?period_start=2026-01-01&period_end=2026-12-31").status == 200
+            page.set_viewport_size({"width": 390, "height": 800})
+            page.click('#btnToggleSidebar')
+            page.click('[data-admin-target="users"]')
+            assert page.locator('#adminUserManagement').is_visible()
+            assert not page.locator('#adminFinancePanel').is_visible()
+            assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+            page.set_viewport_size({"width": 1280, "height": 800})
 
             cookies = {cookie["name"]: cookie for cookie in context.cookies()}
             assert cookies["securecode_session"]["httpOnly"] is True

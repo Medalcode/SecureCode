@@ -324,6 +324,8 @@
     const subscriptionNav = document.querySelector('.nav-item[data-view="subscription"]');
     const settingsNav = document.querySelector('.nav-item[data-view="settings"]');
     const allowed = isPlatformAdmin();
+    const adminSubmenu = document.getElementById('adminSubmenu');
+    if (adminSubmenu) adminSubmenu.hidden = !allowed;
     if (adminNav) {
       adminNav.hidden = !allowed;
       adminNav.setAttribute('aria-hidden', String(!allowed));
@@ -1856,6 +1858,20 @@
 
   // --- Consola de Administración ---
   function initAdminConsole() {
+    function selectAdminSection(section) {
+      document.querySelectorAll('#view-admin [data-admin-section]').forEach(element => {
+        element.classList.toggle('admin-section-inactive', element.dataset.adminSection !== section);
+      });
+      document.querySelectorAll('[data-admin-target]').forEach(button => {
+        button.setAttribute('aria-current', button.dataset.adminTarget === section ? 'page' : 'false');
+      });
+    }
+    selectAdminSection('overview');
+    document.querySelectorAll('[data-admin-target]').forEach(button => button.addEventListener('click', () => {
+      if (!isPlatformAdmin()) return;
+      selectAdminSection(button.dataset.adminTarget);
+      switchView('admin', 'Consola de Administración');
+    }));
     const btnSimulate = document.getElementById('btnSimulateAudit');
     const createUserForm = document.getElementById('createUserForm');
     const btnRefreshUsers = document.getElementById('btnRefreshUsers');

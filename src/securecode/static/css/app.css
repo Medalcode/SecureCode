@@ -253,13 +253,26 @@ body {
 .admin-action-group { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .history-list {
-  flex: 1;
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: min(32vh, 320px);
   overflow-y: auto;
   padding: 0 12px 12px;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
+
+.admin-submenu { padding: 4px 16px; font-size: 13px; }
+.admin-submenu summary { cursor: pointer; padding: 8px 0; font-weight: 650; }
+.admin-submenu button { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 8px; text-align: left; color: var(--text-muted); background: transparent; cursor: pointer; }
+.admin-submenu button[aria-current="page"] { color: var(--accent-primary); background: var(--bg-surface-elevated); font-weight: 700; }
+.admin-section-inactive { display: none !important; }
+
+/* Keep wide tables usable at narrow widths without clipping actions. */
+.data-table-wrapper { min-width: 0; max-width: 100%; overflow-x: auto; }
+.modern-table, .data-table { min-width: 620px; }
+.admin-helper { overflow-wrap: anywhere; }
 
 .history-item {
   display: flex;
@@ -1462,6 +1475,7 @@ body {
 .plan-details ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; color: var(--text-muted); }
 .budget-warning { background: #fff3cd !important; color: #9a6700 !important; }
 .data-table-wrapper { border-radius: 20px; }
+.data-table-wrapper { overflow-x: auto; }
 .result-banner { border-radius: 18px; }
 
 .verification-breakdown {
