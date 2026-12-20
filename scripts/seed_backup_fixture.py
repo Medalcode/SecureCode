@@ -25,6 +25,7 @@ from securecode.adapters.postgres.models import (
     EnterpriseTrialRepository,
     EnterpriseTrialUsage,
     EvaluationRecord,
+    EvidenceBackupOutbox,
     EvidenceRecord,
     LoginAttempt,
     Organization,
@@ -255,6 +256,12 @@ def seed_synthetic_dataset(
         session.add_all(evidences)
         session.flush()
         session.add_all(evaluations)
+        session.flush()
+        session.add(EvidenceBackupOutbox(
+            id=uuid4(), evidence_id=evidences[0].id, evaluation_id=evaluations[0].id,
+            control_id=evidences[0].control_id, evidence_hash=evidences[0].evidence_hash,
+            status='pending', attempts=2, next_attempt_at=started, created_at=started, updated_at=started,
+        ))
         session.flush()
 
         usages = []

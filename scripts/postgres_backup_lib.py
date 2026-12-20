@@ -50,6 +50,15 @@ BACKUP_TABLES = (
     "user_subscriptions",
     "users",
 )
+OUTBOX_BACKUP_TABLES = BACKUP_TABLES + ("evidence_backup_outbox",)
+LEGACY_BACKUP_HEADS = frozenset({
+    '7409c81f5bf7', '4d932f877ae7', '1bfdcaee6d14', 'd3e7a1b9c204',
+    'a6e8c5f1d903', 'c7f9a2e4b105', 'e8a1d3c6f207', 'f9b2e4a7c308',
+    'b4c6d8e0f112', 'd5f4a1b9c302', 'c1a4d9e7f205', 'aa7c1e9d4f30',
+    'e7b1c4d2a809', 'f2b6c8d0a913', 'b7e4a2c9d615', 'c3f8a1d6e902',
+    'a9f3c1e7b205', 'd4e9f1a2b3c4', 'ab12cd34ef56', 'c0de1234ab56',
+    'd8e2f4a91c30', 'e9f1a3b5c7d9',
+})
 BACKUP_SOURCE_DATABASE_PATTERN = re.compile(r"^securecode_backup_source_[A-Za-z0-9_]{1,48}$")
 RESTORE_DATABASE_PATTERN = re.compile(r"^securecode_restore_[A-Za-z0-9_]{1,48}$")
 FORBIDDEN_MANIFEST_KEY_PARTS = (
@@ -371,18 +380,18 @@ def json_default(value: Any) -> str:
     return str(value)
 
 
-def table_fingerprints(parsed: ParsedDatabaseUrl) -> dict[str, dict[str, Any]]:
+def table_fingerprints(parsed: ParsedDatabaseUrl, tables: tuple[str, ...] = BACKUP_TABLES) -> dict[str, dict[str, Any]]:
     engine = create_engine(sqlalchemy_url(parsed))
     secrets_to_hide = connection_secrets(parsed)
     try:
         inspector = inspect(engine)
         existing = set(inspector.get_table_names())
-        missing = sorted(set(BACKUP_TABLES) - existing)
+        missing = sorted(set(tables) - existing)
         if missing:
             raise BackupVerificationError(f"Missing expected tables: {', '.join(missing)}")
         results: dict[str, dict[str, Any]] = {}
         with engine.connect() as connection:
-            for table in BACKUP_TABLES:
+            for table in tables:
                 columns = [item["name"] for item in inspector.get_columns(table)]
                 primary_key = inspector.get_pk_constraint(table).get("constrained_columns") or []
                 order_columns = primary_key or columns
@@ -411,7 +420,7 @@ def table_fingerprints(parsed: ParsedDatabaseUrl) -> dict[str, dict[str, Any]]:
         engine.dispose()
 
 
-def referential_integrity(parsed: ParsedDatabaseUrl) -> dict[str, Any]:
+def referential_integrity(parsed: ParsedDatabaseUrl, tables: tuple[str, ...] = BACKUP_TABLES) -> dict[str, Any]:
     engine = create_engine(sqlalchemy_url(parsed))
     secrets_to_hide = connection_secrets(parsed)
     try:
@@ -419,7 +428,7 @@ def referential_integrity(parsed: ParsedDatabaseUrl) -> dict[str, Any]:
         violations: dict[str, int] = {}
         checked = 0
         with engine.connect() as connection:
-            for table in BACKUP_TABLES:
+            for table in tables:
                 for foreign_key in inspector.get_foreign_keys(table):
                     child_columns = foreign_key.get("constrained_columns") or []
                     parent_columns = foreign_key.get("referred_columns") or []
@@ -520,12 +529,15 @@ def verify_manifest(manifest: Mapping[str, Any], backup_path: Path) -> dict[str,
         raise BackupVerificationError("Backup artifact size does not match the manifest")
     if actual_sha256 != expected_sha256:
         raise BackupVerificationError("Backup artifact SHA-256 does not match the manifest")
-    fingerprints = manifest.get("table_fingerprints")
-    if not isinstance(fingerprints, dict) or set(fingerprints) != set(BACKUP_TABLES):
-        raise BackupVerificationError("Manifest table fingerprints are incomplete")
     source = manifest.get("source")
     if not isinstance(source, Mapping) or not source.get("alembic_head"):
         raise BackupVerificationError("Manifest source metadata is incomplete")
+    fingerprints = manifest.get("table_fingerprints")
+    allowed_sets = [set(OUTBOX_BACKUP_TABLES)]
+    if source['alembic_head'] in LEGACY_BACKUP_HEADS:
+        allowed_sets.append(set(BACKUP_TABLES))
+    if not isinstance(fingerprints, dict) or set(fingerprints) not in allowed_sets:
+        raise BackupVerificationError("Manifest table fingerprints are incomplete")
     return {
         "schema": manifest["schema"],
         "backup_file": backup_path.name,
@@ -557,8 +569,9 @@ def create_backup(
     if tool_major(dump_version) != int(info["major"]):
         raise RuntimeError("pg_dump major version must match the PostgreSQL server major version")
     head = alembic_head(parsed)
-    fingerprints = table_fingerprints(parsed)
-    integrity = referential_integrity(parsed)
+    tables = BACKUP_TABLES if head in LEGACY_BACKUP_HEADS and head != 'e9f1a3b5c7d9' else OUTBOX_BACKUP_TABLES
+    fingerprints = table_fingerprints(parsed, tables)
+    integrity = referential_integrity(parsed, tables)
     if integrity["violations"]:
         raise BackupVerificationError("Source database has referential integrity violations")
 
@@ -718,19 +731,20 @@ def restore_backup(
     restored_head = alembic_head(target)
     if restored_head != verified["alembic_head"]:
         raise BackupVerificationError("Restored Alembic head does not match the backup manifest")
-    restored_fingerprints = table_fingerprints(target)
     expected_fingerprints = manifest["table_fingerprints"]
+    tables = OUTBOX_BACKUP_TABLES if 'evidence_backup_outbox' in expected_fingerprints else BACKUP_TABLES
+    restored_fingerprints = table_fingerprints(target, tables)
     mismatches = {
         table: {
             "expected": expected_fingerprints[table],
             "actual": restored_fingerprints[table],
         }
-        for table in BACKUP_TABLES
+        for table in tables
         if expected_fingerprints[table] != restored_fingerprints[table]
     }
     if mismatches:
         raise BackupVerificationError(f"Restored dataset fingerprints differ: {', '.join(sorted(mismatches))}")
-    integrity = referential_integrity(target)
+    integrity = referential_integrity(target, tables)
     if integrity["violations"]:
         raise BackupVerificationError("Restored database has referential integrity violations")
 

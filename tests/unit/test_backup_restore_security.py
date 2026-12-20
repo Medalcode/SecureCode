@@ -11,6 +11,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 from postgres_backup_lib import (
     BACKUP_TABLES,
+    OUTBOX_BACKUP_TABLES,
     MANIFEST_SCHEMA,
     RESTORE_CONFIRMATION,
     BackupSecurityError,
@@ -156,6 +157,17 @@ def test_verify_manifest_rejects_missing_fingerprints(tmp_path: Path):
     manifest = make_manifest(tmp_path, backup_path, table_fingerprints={"users": {"count": 1}})
     with pytest.raises(BackupVerificationError, match="fingerprints"):
         verify_manifest(manifest, backup_path)
+
+
+def test_new_manifest_requires_outbox_while_old_manifest_stays_valid(tmp_path: Path):
+    backup = write_backup(tmp_path)
+    legacy = make_manifest(tmp_path, backup)
+    assert verify_manifest(legacy, backup)['alembic_head'] == 'ab12cd34ef56'
+    current = make_manifest(tmp_path, backup, source={'alembic_head': 'f23a9c418d20'})
+    with pytest.raises(BackupVerificationError, match='fingerprints'):
+        verify_manifest(current, backup)
+    current['table_fingerprints'] = {table: {'count': 0, 'sha256': '0' * 64} for table in OUTBOX_BACKUP_TABLES}
+    assert verify_manifest(current, backup)['alembic_head'] == 'f23a9c418d20'
 
 
 def test_verify_manifest_accepts_valid_synthetic_artifact(tmp_path: Path):
