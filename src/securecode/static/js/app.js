@@ -31,6 +31,8 @@
     activeTab: 'evaluator',
     selectedControl: 'GH-001',
     evaluationAbortController: null,
+    branchDiscoveryController: null,
+    branchDiscoverySequence: 0,
     passwordResetTarget: null,
     publicRecoveryToken: null,
     adminUsers: [],
@@ -402,7 +404,15 @@
     loadControlCatalog();
     updateEvaluatorProgress();
 
-    repoInput?.addEventListener('input', updateEvaluatorProgress);
+    let branchDiscoveryTimer = null;
+    repoInput?.addEventListener('input', () => {
+      updateEvaluatorProgress();
+      state.branchDiscoverySequence++;
+      state.branchDiscoveryController?.abort();
+      document.getElementById('branchOptions').innerHTML = '';
+      clearTimeout(branchDiscoveryTimer);
+      branchDiscoveryTimer = setTimeout(loadRepositoryBranches, 350);
+    });
     branchInput?.addEventListener('input', updateEvaluatorProgress);
 
     // Chips de ejemplo rápido
@@ -412,6 +422,7 @@
         const branchVal = chip.dataset.branch || 'main';
         if (repoInput) repoInput.value = repoVal;
         if (branchInput) branchInput.value = branchVal;
+        loadRepositoryBranches();
         updateEvaluatorProgress();
       });
     });
@@ -507,6 +518,33 @@
         document.getElementById('resultContainer').classList.remove('active');
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
+    }
+  }
+
+  async function loadRepositoryBranches() {
+    const repoInput = document.getElementById('repoInput');
+    const branchInput = document.getElementById('branchInput');
+    const options = document.getElementById('branchOptions');
+    const help = document.getElementById('branchInputHelp');
+    const normalized = normalizeGithubRepository(repoInput?.value || '');
+    if (!normalized || !state.csrfToken || !options) return;
+    state.branchDiscoveryController?.abort();
+    const controller = new AbortController();
+    state.branchDiscoveryController = controller;
+    const sequence = ++state.branchDiscoverySequence;
+    if (help) help.textContent = 'Consultando ramas visibles en GitHub…';
+    try {
+      const res = await authFetch(`/api/v1/github/repositories/${encodeURIComponent(normalized.owner)}/${encodeURIComponent(normalized.repository)}/branches`, { headers: {}, signal: controller.signal });
+      if (!res.ok) throw new Error('No se pudieron cargar las ramas disponibles.');
+      const data = await res.json();
+      if (sequence !== state.branchDiscoverySequence) return; // a newer repo value won the race
+      options.innerHTML = (data.branches || []).map(branch => `<option value="${escapeHTML(branch)}"></option>`).join('');
+      if (branchInput && (!branchInput.value || branchInput.value === 'main') && data.default_branch) branchInput.value = data.default_branch;
+      if (help) help.textContent = `Rama predeterminada: ${data.default_branch}. Puedes buscar o elegir otra rama para GH-001/GH-003.`;
+      updateEvaluatorProgress();
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      if (sequence === state.branchDiscoverySequence && help) help.textContent = 'No fue posible cargar ramas; puedes escribir una rama manualmente.';
     }
   }
 
@@ -1840,6 +1878,10 @@
       });
     }
     if (btnRefreshUsers) btnRefreshUsers.addEventListener('click', refreshAdminUsers);
+    document.getElementById('financeFilter')?.addEventListener('submit', event => { event.preventDefault(); refreshAdminFinance(); });
+    document.getElementById('btnExportFinance')?.addEventListener('click', () => {
+      window.location.assign(`/api/v1/admin/finance/export?${financeParams()}`);
+    });
     if (createUserForm) createUserForm.addEventListener('submit', createManagedUser);
     document.getElementById('repositoryAuthorizationForm')?.addEventListener('submit', saveRepositoryAuthorization);
     document.getElementById('passwordResetForm')?.addEventListener('submit', submitPasswordReset);
@@ -1870,6 +1912,7 @@
     if (!isPlatformAdmin()) {
       management.hidden = true;
       document.getElementById('adminAuditTrail').hidden = true;
+      document.getElementById('adminFinancePanel').hidden = true;
       notice.hidden = false;
       return;
     }
@@ -1879,6 +1922,7 @@
       state.adminUsers = await res.json();
       renderAdminUsers();
       refreshUserAuditEvents();
+      refreshAdminFinance();
       management.hidden = false;
       notice.hidden = true;
     } catch {
@@ -1887,6 +1931,33 @@
       notice.hidden = false;
       notice.textContent = 'No fue posible cargar la administración de usuarios.';
     }
+  }
+
+  async function refreshAdminFinance() {
+    const panel = document.getElementById('adminFinancePanel');
+    if (!panel || !isPlatformAdmin()) return;
+    try {
+      const res = await authFetch(`/api/v1/admin/finance?${financeParams()}`, { headers: {} });
+      if (!res.ok) throw new Error('No autorizado');
+      const data = await res.json();
+      document.getElementById('financeRevenue').textContent = data.confirmed_revenue_clp === null ? 'No disponible' : `$${data.confirmed_revenue_clp}`;
+      document.getElementById('financeCosts').textContent = data.operating_costs_clp === null ? 'No disponible' : `$${data.operating_costs_clp}`;
+      document.getElementById('financeProfit').textContent = data.net_profit_clp === null ? 'No disponible' : `$${data.net_profit_clp}`;
+      document.getElementById('financeNote').textContent = data.note;
+      document.getElementById('financeSubscriptionsBody').innerHTML = (data.subscriptions_by_plan || []).map(row => `<tr><td>${escapeHTML(row.plan_id)}</td><td>${row.active_subscriptions}</td><td>${escapeHTML(row.billing_status)}</td></tr>`).join('') || '<tr><td colspan="3">Sin suscripciones no facturables en el período.</td></tr>';
+      panel.hidden = false;
+    } catch {
+      panel.hidden = true;
+    }
+  }
+
+  function financeParams() {
+    const params = new URLSearchParams();
+    const start = document.getElementById('financeStart')?.value;
+    const end = document.getElementById('financeEnd')?.value;
+    if (start) params.set('period_start', start);
+    if (end) params.set('period_end', end);
+    return params.toString();
   }
 
   function renderAdminUsers() {

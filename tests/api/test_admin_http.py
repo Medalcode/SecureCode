@@ -95,6 +95,35 @@ def test_admin_user_crud_enforces_jwt_and_password_policy(admin_client):
     assert weak.status_code == 422
 
 
+def test_admin_finance_never_converts_entitlements_into_revenue(admin_client):
+    client, headers = admin_client
+    response = client.get("/api/v1/admin/finance", headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["data_source"] == "not_connected"
+    assert payload["confirmed_revenue_clp"] is None
+    assert payload["operating_costs_clp"] is None
+    assert payload["net_profit_clp"] is None
+    exported = client.get("/api/v1/admin/finance/export", headers=headers)
+    assert exported.status_code == 200
+    assert exported.headers["content-type"].startswith("text/csv")
+
+
+def test_admin_finance_requires_platform_admin(admin_client):
+    client, _ = admin_client
+    registration = client.post("/api/v1/auth/register", json={
+        "organization_name": "Finance RBAC", "username": "owner.finance@example.com",
+        "password": "OwnerPassword#2026", "password_confirmation": "OwnerPassword#2026",
+        "accepted_document_package_id": "SECURECODE-ONBOARDING",
+        "accepted_document_package_version": "2026-11-28.1",
+        "accepted_document_package_sha256": "cec7f0659166d7c3a573296ac03ab8101a1e7f8e9660ed13877b12228cfa9c58",
+        "acceptance_confirmed": True,
+    })
+    assert registration.status_code == 201
+    login = client.post("/api/v1/auth/token", data={"username": "owner.finance@example.com", "password": "OwnerPassword#2026"})
+    assert client.get("/api/v1/admin/finance", headers={"Authorization": f"Bearer {login.json()['access_token']}"}).status_code == 403
+
+
 def test_platform_admin_cannot_provision_customer_users_through_internal_crud(admin_client):
     client, admin_headers = admin_client
     created = client.post("/api/v1/admin/users", headers=admin_headers, json={

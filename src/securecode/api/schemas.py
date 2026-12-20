@@ -110,6 +110,30 @@ class GH003EvidenceResponse(BaseModel):
     hash: str
 
 
+class GitHubBranchListResponse(BaseModel):
+    default_branch: str
+    branches: list[str]
+
+
+class AdminFinanceSubscriptionRow(BaseModel):
+    plan_id: str
+    active_subscriptions: int
+    billing_status: str = "non_billable"
+
+
+class AdminFinanceResponse(BaseModel):
+    period_start: str | None = None
+    period_end: str | None = None
+    currency: str = "CLP"
+    data_source: str = "not_connected"
+    confirmed_revenue_clp: int | None = None
+    operating_costs_clp: int | None = None
+    net_profit_clp: int | None = None
+    active_non_billable_subscriptions: int
+    subscriptions_by_plan: list[AdminFinanceSubscriptionRow]
+    note: str
+
+
 class GH003EvaluationResponse(BaseModel):
     evaluation_id: str
     control_id: str

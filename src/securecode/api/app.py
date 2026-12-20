@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import case, func, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
@@ -26,7 +26,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from securecode.adapters.github import GitHubSCMProvider
+from securecode.adapters.github import GitHubSCMProvider, list_repository_branches
 from securecode.adapters.postgres.models import (
     AccountActionToken,
     EnterpriseTrialRepository,
@@ -60,11 +60,14 @@ from securecode.api.dependencies import (
 from securecode.api.email_delivery import EmailDeliveryError, send_resend_email
 from securecode.api.public_site import LEGAL_CONTENT, public_page
 from securecode.api.schemas import (
+    AdminFinanceResponse,
+    AdminFinanceSubscriptionRow,
     EvaluationResponse,
     EvidenceResponse,
     GH001EvaluationRequest,
     RuleResponse,
     SourceResponse,
+    GitHubBranchListResponse,
 )
 from securecode.api.service_document_manifest import load_document_manifest
 from securecode.api.service_documents import ACCEPTANCE_TYPE, current_onboarding_package
@@ -272,7 +275,7 @@ def get_observability_metrics(_: User = Depends(require_platform_admin)):
     return get_metrics_snapshot()
 
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time as datetime_time, timedelta
 from typing import Literal
 
 from fastapi.security import OAuth2PasswordRequestForm
@@ -2810,6 +2813,83 @@ def evaluate_gh001_endpoint(
 def PostgresEvaluationRepository_Dependency_Wrapper(session: Session) -> EvaluationRepository:
     from securecode.adapters.postgres.repository import PostgresEvaluationRepository
     return PostgresEvaluationRepository(session)
+
+
+@app.get("/api/v1/github/repositories/{owner}/{repository}/branches", response_model=GitHubBranchListResponse)
+def get_github_repository_branches(
+    owner: str,
+    repository: str,
+    github_token: str = Depends(get_github_token),
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+):
+    """Discover branches for an already-authorized repository.
+
+    GH-002 deliberately does not consume this selected value: its contract
+    continues to resolve and evaluate GitHub's default branch itself.
+    """
+    _require_repository_authorization(session, current_user, owner, repository)
+    try:
+        default_branch, branches = list_repository_branches(owner, repository, github_token)
+    except PermissionError as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except LookupError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="GitHub branch discovery is unavailable") from error
+    return GitHubBranchListResponse(default_branch=default_branch, branches=branches)
+
+
+def _admin_finance_snapshot(session: Session, period_start: date | None, period_end: date | None) -> AdminFinanceResponse:
+    """Expose only facts stored by SecureCode; it has no production ledger."""
+    query = session.query(UserSubscription.plan_id, func.count(UserSubscription.user_id)).filter(
+        UserSubscription.started_at <= datetime.now(UTC), UserSubscription.expires_at > datetime.now(UTC)
+    )
+    # Subscription rows are entitlement records, not payments.  Date filters
+    # intentionally apply to their most recent change and never manufacture a
+    # monetary value from a plan price.
+    if period_start and period_end and period_start > period_end:
+        raise HTTPException(status_code=422, detail="Invalid date range")
+    if period_start:
+        query = query.filter(UserSubscription.last_changed_at >= datetime.combine(period_start, datetime_time.min, tzinfo=UTC))
+    if period_end:
+        query = query.filter(UserSubscription.last_changed_at < datetime.combine(period_end + timedelta(days=1), datetime_time.min, tzinfo=UTC))
+    rows = query.group_by(UserSubscription.plan_id).order_by(UserSubscription.plan_id).all()
+    subscriptions = [
+        AdminFinanceSubscriptionRow(plan_id=plan_id, active_subscriptions=count)
+        for plan_id, count in rows
+    ]
+    return AdminFinanceResponse(
+        period_start=period_start.isoformat() if period_start else None,
+        period_end=period_end.isoformat() if period_end else None,
+        active_non_billable_subscriptions=sum(row.active_subscriptions for row in subscriptions),
+        subscriptions_by_plan=subscriptions,
+        note=("No hay libro mayor de cobros ni fuente de costos conectada. Las suscripciones y el sandbox "
+              "no se presentan como ingresos, costos ni ganancias confirmadas."),
+    )
+
+
+@app.get("/api/v1/admin/finance", response_model=AdminFinanceResponse)
+def get_admin_finance(
+    period_start: date | None = None,
+    period_end: date | None = None,
+    session: Session = Depends(get_db_session),
+    _: User = Depends(require_platform_admin),
+):
+    return _admin_finance_snapshot(session, period_start, period_end)
+
+
+@app.get("/api/v1/admin/finance/export", response_class=PlainTextResponse)
+def export_admin_finance_csv(
+    period_start: date | None = None,
+    period_end: date | None = None,
+    session: Session = Depends(get_db_session),
+    _: User = Depends(require_platform_admin),
+):
+    snapshot = _admin_finance_snapshot(session, period_start, period_end)
+    lines = ["plan_id,active_non_billable_subscriptions,billing_status"]
+    lines.extend(f'{row.plan_id},{row.active_subscriptions},{row.billing_status}' for row in snapshot.subscriptions_by_plan)
+    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/csv", headers={"Content-Disposition": "attachment; filename=securecode-finance.csv"})
 
 from securecode.api.schemas import (
     GH002EvaluationRequest,

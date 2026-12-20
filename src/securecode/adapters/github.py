@@ -155,6 +155,57 @@ def _branch_api_path(owner: str, repo: str, branch: str) -> str:
     return f"{_repository_api_path(owner, repo)}/branches/{quote(branch, safe='')}"
 
 
+def list_repository_branches(
+    owner: str,
+    repo: str,
+    token: str | None = None,
+    *,
+    client: GitHubHttpClient | None = None,
+) -> tuple[str, list[str]]:
+    """Return the default branch and every visible branch, safely paginated.
+
+    This discovery operation never changes which branch GH-002 evaluates.  It
+    exists solely for UI selection of GH-001/GH-003 targets.
+    """
+    http_client = client or github_http_client_from_environment()
+    headers = _headers(token)
+    repository_status, repository_data = http_client.get_json(_repository_api_path(owner, repo), headers)
+    if repository_status in (401, 403):
+        raise PermissionError("GitHub denied access to the repository branches.")
+    if repository_status == 404:
+        raise LookupError("GitHub repository was not found.")
+    if repository_status != 200 or not isinstance(repository_data, dict):
+        raise RuntimeError("GitHub returned an unexpected repository response.")
+    default_branch = repository_data.get("default_branch")
+    if not isinstance(default_branch, str) or not default_branch:
+        raise RuntimeError("GitHub did not return a default branch.")
+
+    branches: list[str] = []
+    # GitHub's REST maximum is 100; cap pages to bound both latency and cost.
+    for page in range(1, 101):
+        path = f"{_repository_api_path(owner, repo)}/branches?per_page=100&page={page}"
+        response_status, payload = http_client.get_json_list(path, headers)
+        if response_status in (401, 403):
+            raise PermissionError("GitHub denied access while listing branches.")
+        if response_status == 404:
+            raise LookupError("GitHub repository was not found while listing branches.")
+        if response_status != 200 or not isinstance(payload, list):
+            raise RuntimeError("GitHub returned an unexpected branch-list response.")
+        for item in payload:
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+                raise RuntimeError("GitHub returned a malformed branch list.")
+            branches.append(item["name"])
+        if len(payload) < 100:
+            break
+    else:
+        raise RuntimeError("GitHub branch list exceeds the supported pagination limit.")
+
+    # GitHub should include it, but retain the default branch if a transient
+    # pagination inconsistency occurs.  Deduplicate before returning to UI.
+    names = sorted(set(branches) | {default_branch}, key=lambda name: (name != default_branch, name.lower(), name))
+    return default_branch, names
+
+
 def _headers(token: str | None) -> dict[str, str]:
     headers = {
         "Accept": "application/vnd.github+json",
@@ -186,6 +237,8 @@ def get_gh001_evidence(
     protection_status, data = http_client.get_json(f"{branch_path}/protection", headers)
     if protection_status != 200 or data is None:
         return GH001Evidence(required_review_approvals=None, dismiss_stale_reviews=None)
+    if not isinstance(data, dict):
+        raise TypeError("Expected JSON object from GitHub API")
     reviews = data.get("required_pull_request_reviews")
     if not isinstance(reviews, dict):
         return GH001Evidence(required_review_approvals=0, dismiss_stale_reviews=False)

@@ -186,8 +186,9 @@
 
                 <div class="input-group" id="branchInputGroup">
                   <label for="branchInput">Rama a revisar</label>
-                  <input type="text" id="branchInput" class="input-control" placeholder="main" value="main" autocomplete="off" aria-describedby="branchInputHelp">
-                  <span class="input-help" id="branchInputHelp">Solo se solicita cuando el control necesita una rama concreta.</span>
+                  <input type="text" id="branchInput" class="input-control" placeholder="main" value="main" list="branchOptions" autocomplete="off" aria-describedby="branchInputHelp">
+                  <datalist id="branchOptions"></datalist>
+                  <span class="input-help" id="branchInputHelp">Escribe o selecciona una rama. La lista se carga desde GitHub para repositorios autorizados.</span>
                 </div>
               </div>
               <details class="evaluation-disclosure"><summary>¿Qué hará SecureCode?</summary><p>Consultará únicamente la configuración observable necesaria para el control seleccionado. El resultado identifica el criterio, la evidencia encontrada y sus límites.</p></details>
@@ -736,6 +737,14 @@
               <div class="stat-value">Validación local verificada</div>
               <div class="stat-subtext">La cobertura y resultados CI se consultan desde el pipeline; no se presentan métricas estáticas como telemetría.</div>
             </div>
+          </div>
+
+          <div class="data-table-wrapper" id="adminFinancePanel" hidden>
+            <div class="data-table-header"><div><div class="data-table-title">Finanzas de plataforma</div><div class="admin-helper">Datos verificables: no convierte planes ni Webpay sandbox en recaudación.</div></div><button type="button" class="btn-copy" id="btnExportFinance">Exportar CSV</button></div>
+            <div class="admin-account-summary" aria-label="Resumen financiero"><div><span>Ingresos confirmados</span><strong id="financeRevenue">No disponible</strong></div><div><span>Costos operativos</span><strong id="financeCosts">No disponible</strong></div><div><span>Utilidad neta</span><strong id="financeProfit">No disponible</strong></div></div>
+            <p class="admin-helper" id="financeNote"></p>
+            <form id="financeFilter" class="admin-filter-row"><label>Desde <input id="financeStart" type="date" class="input-control"></label><label>Hasta <input id="financeEnd" type="date" class="input-control"></label><button type="submit" class="btn-copy">Filtrar cambios de plan</button></form>
+            <table class="modern-table"><thead><tr><th>Plan</th><th>Suscripciones activas</th><th>Estado de cobro</th></tr></thead><tbody id="financeSubscriptionsBody"></tbody></table>
           </div>
 
           <!-- Catálogo de Reglas -->
