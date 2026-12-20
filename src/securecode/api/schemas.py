@@ -128,7 +128,7 @@ class AdminFinanceEntitlementRow(BaseModel):
     plan_id: str
     status: Literal['active', 'expired', 'future']
     count: int
-    billing_status: Literal['non_billable'] = 'non_billable'
+    billing_status: Literal['non_billable', 'billable'] = 'non_billable'
 
 
 class AdminFinanceResponse(BaseModel):
@@ -142,6 +142,7 @@ class AdminFinanceResponse(BaseModel):
     active_non_billable_subscriptions: int
     subscriptions_by_plan: list[AdminFinanceSubscriptionRow]
     entitlement_summary: list[AdminFinanceEntitlementRow]
+    commercial_subscriptions: list[dict] = []
     as_of: str
     note: str
 

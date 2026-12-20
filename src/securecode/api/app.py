@@ -24,13 +24,14 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import case, func, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session, object_session
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from securecode.adapters.github import GitHubSCMProvider, list_repository_branches
 from securecode.adapters.postgres.models import (
     AccountActionToken,
+    CommercialSubscription,
     EnterpriseTrial,
     EnterpriseTrialRepository,
     EnterpriseTrialUsage,
@@ -494,7 +495,7 @@ class SubscriptionResponse(BaseModel):
     last_changed_at: datetime
     can_change: bool
     next_change_at: datetime
-    billing_mode: Literal["demo_non_billable"]
+    billing_mode: Literal["demo_non_billable", "commercial_billable"]
     catalog: list[dict]
 
 
@@ -1102,15 +1103,17 @@ def _subscription_response(subscription: UserSubscription) -> dict:
     last_changed_at = _as_utc(subscription.last_changed_at)
     next_change_at = last_changed_at + _SUBSCRIPTION_PERIOD
     now = datetime.now(UTC)
+    session = object_session(subscription)
+    commercial = bool(session and session.get(CommercialSubscription, subscription.user_id))
     return {
         "plan_id": subscription.plan_id,
         "started_at": started_at,
         "expires_at": expires_at,
         "status": 'future' if started_at > now else 'expired' if expires_at <= now else 'active',
         "last_changed_at": last_changed_at,
-        "can_change": datetime.now(UTC) >= next_change_at,
+        "can_change": not commercial and datetime.now(UTC) >= next_change_at,
         "next_change_at": next_change_at,
-        "billing_mode": "demo_non_billable",
+        "billing_mode": "commercial_billable" if commercial else "demo_non_billable",
         "catalog": list(_PLAN_CATALOG.values()),
     }
 
@@ -1287,7 +1290,7 @@ def management_report(
             "plan_id": subscription.plan_id,
             "plan_name": plan["name"],
             "expires_at": subscription.expires_at,
-            "billing_mode": "demo_non_billable",
+            "billing_mode": "commercial_billable" if session.get(CommercialSubscription, current_user.id) else "demo_non_billable",
         },
         "finops_preferences": {
             "budget_clp": finops.budget_clp,
@@ -1988,7 +1991,10 @@ def change_subscription(
     _require_organization_owner(session, current_user)
     if not request.confirmation:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Debes confirmar el cambio de plan")
+    session.query(User).filter(User.id == current_user.id).with_for_update().one()
     subscription = _ensure_subscription(session, current_user.id)
+    if session.get(CommercialSubscription, current_user.id):
+        raise HTTPException(status_code=409, detail="Commercial subscriptions are managed by platform administration")
     if request.plan_id == subscription.plan_id:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="El plan seleccionado ya está activo")
     now = datetime.now(UTC)
@@ -2914,6 +2920,55 @@ def get_github_repository_branches(
     return GitHubBranchListResponse(default_branch=default_branch, branches=branches)
 
 
+class CommercialSubscriptionRequest(BaseModel):
+    user_id: UUID
+    plan_id: Literal['pro', 'premium']
+    amount_clp: int = Field(gt=0, le=2_000_000_000, strict=True)
+    starts_on: date
+    ends_on: date
+    next_due_on: date
+
+
+@app.post('/api/v1/admin/commercial-subscriptions', status_code=201)
+def create_commercial_subscription(request: CommercialSubscriptionRequest,
+                                   session: Session = Depends(get_db_session),
+                                   admin: User = Depends(require_platform_admin)):
+    if request.ends_on == date.max or request.ends_on < request.starts_on or not request.starts_on <= request.next_due_on <= request.ends_on:
+        raise HTTPException(status_code=422, detail='La fecha de cobro debe estar dentro del período de vigencia')
+    # Lock the owner row to serialize simultaneous commercial registrations.
+    owner = session.query(User).filter(User.id == request.user_id).with_for_update().first()
+    if not owner or not owner.active or owner.deleted_at or not is_organization_owner(owner.role):
+        raise HTTPException(status_code=422, detail='Se requiere un propietario activo')
+    membership = _membership_for_user(session, owner.id)
+    if not membership or membership.role != ORGANIZATION_OWNER or not session.get(Organization, membership.organization_id):
+        raise HTTPException(status_code=422, detail='El propietario debe pertenecer a una organización')
+    if session.get(CommercialSubscription, owner.id):
+        raise HTTPException(status_code=409, detail='El propietario ya tiene una suscripción comercial registrada')
+    now = datetime.now(UTC)
+    subscription = _ensure_subscription(session, owner.id)
+    previous_plan = subscription.plan_id
+    subscription.plan_id = request.plan_id
+    subscription.started_at = datetime.combine(request.starts_on, datetime_time.min, tzinfo=UTC)
+    subscription.expires_at = datetime.combine(request.ends_on + timedelta(days=1), datetime_time.min, tzinfo=UTC)
+    subscription.last_changed_at = now
+    commercial = CommercialSubscription(**request.model_dump(), created_at=now, created_by=admin.id)
+    session.add(commercial)
+    session.add(SubscriptionEvent(id=uuid4(), user_id=owner.id, previous_plan_id=previous_plan,
+                                  new_plan_id=request.plan_id, occurred_at=now,
+                                  effective_from=subscription.started_at, effective_until=subscription.expires_at,
+                                  event_type='commercial_registered'))
+    _record_user_audit(session, admin.id, owner.id, 'commercial_subscription_registered',
+                       {'plan_id': request.plan_id, 'amount_clp': request.amount_clp,
+                        'starts_on': request.starts_on.isoformat(), 'ends_on': request.ends_on.isoformat(),
+                        'next_due_on': request.next_due_on.isoformat()})
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(status_code=409, detail='No fue posible registrar la suscripción; revisa si ya existe') from error
+    return {'user_id': str(owner.id), 'billing_status': 'billable'}
+
+
 def _admin_finance_snapshot(session: Session, period_start: date | None, period_end: date | None) -> AdminFinanceResponse:
     """Expose only facts stored by SecureCode; it has no production ledger."""
     if period_start and period_end and period_start > period_end:
@@ -2923,7 +2978,8 @@ def _admin_finance_snapshot(session: Session, period_start: date | None, period_
     now = datetime.now(UTC)
     subscription_state = case((UserSubscription.started_at > now, 'future'), (UserSubscription.expires_at <= now, 'expired'), else_='active')
     trial_state = case((EnterpriseTrial.starts_at > now, 'future'), (EnterpriseTrial.expires_at <= now, 'expired'), else_='active')
-    query = session.query(UserSubscription.plan_id, subscription_state.label('record_state'), func.count(UserSubscription.user_id))
+    billing_state = case((CommercialSubscription.user_id.is_not(None), 'billable'), else_='non_billable')
+    query = session.query(UserSubscription.plan_id, subscription_state.label('record_state'), billing_state.label('billing_state'), func.count(UserSubscription.user_id)).outerjoin(CommercialSubscription, CommercialSubscription.user_id == UserSubscription.user_id)
     trial_query = session.query(trial_state.label('record_state'), func.count(EnterpriseTrial.id))
     # Dates refer to the last plan change or trial start, not revenue or activity.
     if period_start:
@@ -2934,33 +2990,45 @@ def _admin_finance_snapshot(session: Session, period_start: date | None, period_
         upper = datetime.combine(period_end + timedelta(days=1), datetime_time.min, tzinfo=UTC)
         query = query.filter(UserSubscription.last_changed_at < upper)
         trial_query = trial_query.filter(EnterpriseTrial.starts_at < upper)
-    rows = query.group_by(UserSubscription.plan_id, subscription_state).order_by(UserSubscription.plan_id, subscription_state).all()
+    rows = query.group_by(UserSubscription.plan_id, subscription_state, billing_state).order_by(UserSubscription.plan_id, subscription_state, billing_state).all()
     trials = trial_query.group_by(trial_state).order_by(trial_state).all()
     subscriptions = [
         AdminFinanceSubscriptionRow(plan_id=plan_id, active_subscriptions=count)
-        for plan_id, record_state, count in rows if record_state == 'active'
+        for plan_id, record_state, billing, count in rows if record_state == 'active' and billing == 'non_billable'
     ]
-    summary = [AdminFinanceEntitlementRow(record_type='subscription', plan_id=plan_id, status=record_state, count=count) for plan_id, record_state, count in rows]
+    summary = [AdminFinanceEntitlementRow(record_type='subscription', plan_id=plan_id, status=record_state, count=count, billing_status=billing) for plan_id, record_state, billing, count in rows]
     summary.extend(AdminFinanceEntitlementRow(record_type='trial', plan_id='enterprise_trial', status=record_state, count=count) for record_state, count in trials)
+    commercial_query = session.query(CommercialSubscription, User.username).join(User, User.id == CommercialSubscription.user_id)
+    if period_start:
+        commercial_query = commercial_query.filter(CommercialSubscription.created_at >= lower)
+    if period_end:
+        commercial_query = commercial_query.filter(CommercialSubscription.created_at < upper)
+    commercial_rows = [{'user_id': str(item.user_id), 'username': username, 'plan_id': item.plan_id,
+                        'amount_clp': item.amount_clp, 'starts_on': item.starts_on.isoformat(),
+                        'ends_on': item.ends_on.isoformat(), 'next_due_on': item.next_due_on.isoformat()}
+                       for item, username in commercial_query.order_by(CommercialSubscription.next_due_on).all()]
     return AdminFinanceResponse(
         period_start=period_start.isoformat() if period_start else None,
         period_end=period_end.isoformat() if period_end else None,
         active_non_billable_subscriptions=sum(row.active_subscriptions for row in subscriptions),
         subscriptions_by_plan=subscriptions,
         entitlement_summary=summary,
+        commercial_subscriptions=commercial_rows,
         as_of=now.isoformat(),
-        note=("Sin fuente conectada de cobros o costos. Los planes y pruebas son registros no facturables; "
-              "pueden corresponder a la misma organización y no representan clientes únicos ni ingresos."),
+        note=("Sin fuente conectada de cobros o costos. Los compromisos comerciales son cobros previstos, "
+              "no facturas ni ingresos recibidos. Las pruebas y planes de demostración no son facturables."),
     )
 
 
 @app.get("/api/v1/admin/finance", response_model=AdminFinanceResponse)
 def get_admin_finance(
+    response: Response,
     period_start: date | None = None,
     period_end: date | None = None,
     session: Session = Depends(get_db_session),
     _: User = Depends(require_platform_admin),
 ):
+    response.headers['Cache-Control'] = 'no-store'
     return _admin_finance_snapshot(session, period_start, period_end)
 
 
@@ -2974,10 +3042,16 @@ def export_admin_finance_csv(
     snapshot = _admin_finance_snapshot(session, period_start, period_end)
     output = io.StringIO(newline='')
     writer = csv.writer(output)
-    writer.writerow(['record_type', 'plan_id', 'status', 'count', 'billing_status', 'as_of_utc'])
+    writer.writerow(['record_type', 'plan_id', 'status', 'count', 'billing_status', 'as_of_utc', 'owner', 'amount_clp', 'next_due_on'])
     for row in snapshot.entitlement_summary:
         safe_plan = "'" + row.plan_id if row.plan_id.lstrip().startswith(('=', '+', '-', '@')) else row.plan_id
-        writer.writerow([row.record_type, safe_plan, row.status, row.count, row.billing_status, snapshot.as_of])
+        writer.writerow([row.record_type, safe_plan, row.status, row.count, row.billing_status, snapshot.as_of, '', '', ''])
+    for item in snapshot.commercial_subscriptions:
+        owner = item['username']
+        if owner.lstrip().startswith(('=', '+', '-', '@')):
+            owner = "'" + owner
+        writer.writerow(['commercial_commitment', item['plan_id'], 'scheduled_not_paid', '', 'billable', snapshot.as_of,
+                         owner, item['amount_clp'], item['next_due_on']])
     return PlainTextResponse(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=securecode-finance.csv", "Cache-Control": "no-store"})
 
 from securecode.api.schemas import (

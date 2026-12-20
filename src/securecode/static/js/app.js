@@ -1482,7 +1482,7 @@
   }
 
   function formatSubscriptionDate(value) {
-    return new Date(value).toLocaleDateString('es-CL', { year: 'numeric', month: 'short', day: 'numeric' });
+    return new Date(value).toLocaleDateString('es-CL', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
   }
 
   function planLabel(id) {
@@ -1494,9 +1494,12 @@
     if (!activePlan) return;
     document.getElementById('activePlanName').textContent = activePlan.name;
     const statusLabels = { active: 'Vigente', expired: 'Vencido', future: 'Aún no vigente' };
-    document.getElementById('subscriptionPeriodText').textContent = `${statusLabels[subscription.status] || 'Estado no disponible'} · Desde ${formatSubscriptionDate(subscription.started_at)} hasta ${formatSubscriptionDate(subscription.expires_at)}`;
+    const expiresLabel = subscription.billing_mode === 'commercial_billable' ? new Date(new Date(subscription.expires_at).getTime() - 86400000).toISOString() : subscription.expires_at;
+    document.getElementById('subscriptionPeriodText').textContent = `${statusLabels[subscription.status] || 'Estado no disponible'} · Desde ${formatSubscriptionDate(subscription.started_at)} hasta ${formatSubscriptionDate(expiresLabel)}`;
     document.getElementById('activePlanFeatures').innerHTML = activePlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('');
-    document.getElementById('billingModeBadge').textContent = 'DEMO · SIN COBRO';
+    const commercial = subscription.billing_mode === 'commercial_billable';
+    document.getElementById('billingModeBadge').textContent = commercial ? 'COMERCIAL · SIN COBRO AUTOMÁTICO' : 'DEMO · SIN COBRO';
+    document.getElementById('subscriptionBillingDisclaimer').textContent = commercial ? 'Tu plan comercial no genera cobros automáticos. La prueba de Webpay no cambia el plan.' : 'La suscripción de demostración no genera cargos. La prueba de Webpay no cambia el plan.';
     const changeStatus = document.getElementById('subscriptionChangeStatus');
     const changeHelp = document.getElementById('subscriptionChangeHelp');
     const planStatus = document.getElementById('planSaveStatus');
@@ -1504,6 +1507,10 @@
       changeStatus.textContent = 'Cambio disponible';
       changeHelp.textContent = 'Puedes confirmar un cambio de plan para iniciar un nuevo período de 30 días.';
       planStatus.textContent = 'Cambio de plan disponible';
+    } else if (commercial) {
+      changeStatus.textContent = 'Plan comercial';
+      changeHelp.textContent = 'Los cambios del plan comercial se coordinan con administración.';
+      planStatus.textContent = 'Administrado por la plataforma';
     } else {
       changeStatus.textContent = 'Período bloqueado';
       changeHelp.textContent = 'Próximo cambio disponible: ' + formatSubscriptionDate(subscription.next_change_at) + '.';
@@ -1515,10 +1522,10 @@
       const active = plan.id === subscription.plan_id;
       const disabled = active || !subscription.can_change;
       const stateLabel = active ? `Plan registrado · ${statusLabels[subscription.status] || 'estado no disponible'}` : subscription.can_change ? 'Disponible para cambio' : 'Disponible al finalizar el período';
-      return '<button type="button" class="plan-option ' + (active ? 'active' : '') + '" data-plan-id="' + escapeHTML(plan.id) + '" ' + (disabled ? 'disabled' : '') + '><b>' + escapeHTML(plan.name) + '</b><span>$' + Number(plan.price_clp).toLocaleString('es-CL') + ' CLP/mes</span><small>' + stateLabel + '</small></button>';
+      return '<button type="button" class="plan-option ' + (active ? 'active' : '') + '" data-plan-id="' + escapeHTML(plan.id) + '" ' + (disabled ? 'disabled' : '') + '><b>' + escapeHTML(plan.name) + '</b><span>' + (commercial ? 'Precio según acuerdo' : '$' + Number(plan.price_clp).toLocaleString('es-CL') + ' CLP/mes') + '</span><small>' + stateLabel + '</small></button>';
     }).join('');
     options.querySelectorAll('[data-plan-id]').forEach(button => button.addEventListener('click', () => prepareSubscriptionConfirmation(button.dataset.planId)));
-    details.innerHTML = '<div><b>' + escapeHTML(activePlan.name) + '</b><span>$' + Number(activePlan.price_clp).toLocaleString('es-CL') + ' CLP/mes · proyección ES2</span></div><ul>' + activePlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('') + '</ul>';
+    details.innerHTML = '<div><b>' + escapeHTML(activePlan.name) + '</b><span>' + (commercial ? 'Precio según acuerdo comercial' : '$' + Number(activePlan.price_clp).toLocaleString('es-CL') + ' CLP/mes · proyección ES2') + '</span></div><ul>' + activePlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('') + '</ul>';
   }
 
   function prepareSubscriptionConfirmation(planId) {
@@ -1938,6 +1945,7 @@
     }
     if (btnRefreshUsers) btnRefreshUsers.addEventListener('click', refreshAdminUsers);
     document.getElementById('financeFilter')?.addEventListener('submit', event => { event.preventDefault(); refreshAdminFinance(); });
+    document.getElementById('commercialSubscriptionForm')?.addEventListener('submit', registerCommercialSubscription);
     document.getElementById('btnExportFinance')?.addEventListener('click', () => {
       window.location.assign(`/api/v1/admin/finance/export?${financeParams()}`);
     });
@@ -1979,6 +1987,12 @@
       const res = await authFetch('/api/v1/admin/users', { headers: {} });
       if (!res.ok) throw new Error('No autorizado');
       state.adminUsers = await res.json();
+      const ownerSelect = document.getElementById('commercialOwner');
+      if (ownerSelect) {
+        const selected = ownerSelect.value;
+        ownerSelect.innerHTML = '<option value="">Selecciona propietario</option>' + state.adminUsers.filter(user => user.role === 'organization_owner' && user.active && !user.deleted_at).map(user => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.username)}</option>`).join('');
+        ownerSelect.value = selected;
+      }
       renderAdminUsers();
       refreshUserAuditEvents();
       refreshAdminFinance();
@@ -2004,11 +2018,34 @@
       document.getElementById('financeProfit').textContent = data.net_profit_clp === null ? 'No disponible' : `$${data.net_profit_clp}`;
       document.getElementById('financeNote').textContent = data.note;
       const stateLabels = { active: 'Vigente', expired: 'Vencido', future: 'Futuro' };
-      document.getElementById('financeSubscriptionsBody').innerHTML = (data.entitlement_summary || []).map(row => `<tr><td>${row.record_type === 'trial' ? 'Prueba' : 'Plan'}</td><td>${escapeHTML(row.plan_id === 'enterprise_trial' ? 'Enterprise Trial' : row.plan_id)}</td><td>${escapeHTML(stateLabels[row.status] || 'Desconocido')}</td><td>${Number(row.count)}</td><td>No facturable</td></tr>`).join('') || '<tr><td colspan="5">No hay registros para este filtro.</td></tr>';
+      document.getElementById('financeSubscriptionsBody').innerHTML = (data.entitlement_summary || []).map(row => `<tr><td>${row.record_type === 'trial' ? 'Prueba' : 'Plan'}</td><td>${escapeHTML(row.plan_id === 'enterprise_trial' ? 'Enterprise Trial' : row.plan_id)}</td><td>${escapeHTML(stateLabels[row.status] || 'Desconocido')}</td><td>${Number(row.count)}</td><td>${row.billing_status === 'billable' ? 'Facturable' : 'No facturable'}</td></tr>`).join('') || '<tr><td colspan="5">No hay registros para este filtro.</td></tr>';
+      document.getElementById('commercialSubscriptionsBody').innerHTML = (data.commercial_subscriptions || []).map(row => `<tr><td>${escapeHTML(row.username)}</td><td>${escapeHTML(planLabel(row.plan_id))}</td><td>$${Number(row.amount_clp).toLocaleString('es-CL')} CLP</td><td>${escapeHTML(row.next_due_on)}</td><td>${escapeHTML(row.ends_on)}</td></tr>`).join('') || '<tr><td colspan="5">No hay compromisos comerciales para este filtro.</td></tr>';
       panel.hidden = false;
     } catch {
       panel.hidden = true;
     }
+  }
+
+  async function registerCommercialSubscription(event) {
+    event.preventDefault();
+    const feedback = document.getElementById('commercialFeedback');
+    const button = event.target.querySelector('button[type="submit"]');
+    const data = { user_id: document.getElementById('commercialOwner').value, plan_id: document.getElementById('commercialPlan').value,
+      amount_clp: Number(document.getElementById('commercialAmount').value), starts_on: document.getElementById('commercialStart').value,
+      ends_on: document.getElementById('commercialEnd').value, next_due_on: document.getElementById('commercialDue').value };
+    const ownerLabel = document.getElementById('commercialOwner').selectedOptions[0]?.textContent || '';
+    if (!window.confirm(`Registrar el plan ${planLabel(data.plan_id)} para ${ownerLabel} por $${data.amount_clp.toLocaleString('es-CL')} CLP, con cobro previsto el ${data.next_due_on}? No se realizará ningún cargo automático.`)) return;
+    button.disabled = true;
+    feedback.textContent = 'Registrando…';
+    try {
+      const response = await authFetch('/api/v1/admin/commercial-subscriptions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      if (!response.ok) throw new Error(await getApiError(response, 'No se pudo registrar la suscripción.'));
+      event.target.reset();
+      feedback.textContent = 'Suscripción comercial registrada. No se realizó ningún cobro.';
+      await refreshAdminFinance();
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally { button.disabled = false; }
   }
 
   function financeParams() {

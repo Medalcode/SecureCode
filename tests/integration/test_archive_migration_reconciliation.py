@@ -13,6 +13,7 @@ def test_archive_upgrade_preserves_evidence_outbox(tmp_path, monkeypatch, starti
     engine = create_engine(url)
     Base.metadata.create_all(engine)
     with engine.begin() as connection:
+        connection.exec_driver_sql('DROP TABLE commercial_subscriptions')
         connection.exec_driver_sql('ALTER TABLE users DROP COLUMN deleted_at')
         if starting_revision == 'd8e2f4a91c30':
             connection.exec_driver_sql('DROP TABLE evidence_backup_outbox')
@@ -27,8 +28,9 @@ def test_archive_upgrade_preserves_evidence_outbox(tmp_path, monkeypatch, starti
     command.upgrade(config, 'head')
     assert 'deleted_at' in {column['name'] for column in inspect(engine).get_columns('users')}
     assert 'evidence_backup_outbox' in inspect(engine).get_table_names()
+    assert 'commercial_subscriptions' in inspect(engine).get_table_names()
     with engine.connect() as connection:
-        assert connection.execute(text('select version_num from alembic_version')).scalar_one() == 'f23a9c418d20'
+        assert connection.execute(text('select version_num from alembic_version')).scalar_one() == 'a6c39182d740'
         if starting_revision == 'e9f1a3b5c7d9':
             assert connection.execute(text('select status, attempts from evidence_backup_outbox')).one() == ('pending', 2)
     engine.dispose()

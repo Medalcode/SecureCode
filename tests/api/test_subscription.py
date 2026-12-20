@@ -28,6 +28,12 @@ class QueryStub:
     def first(self):
         return self.result
 
+    def with_for_update(self):
+        return self
+
+    def one(self):
+        return self.result
+
     def order_by(self, *_):
         return self
 
@@ -53,6 +59,9 @@ class SessionStub:
 
     def add(self, item):
         self.added.append(item)
+
+    def get(self, model, key):
+        return None
 
     def commit(self):
         self.commits += 1

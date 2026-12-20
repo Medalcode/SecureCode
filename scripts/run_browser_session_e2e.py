@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from securecode.adapters.postgres.models import Base, EnterpriseTrial, Organization, User, UserSubscription
+from securecode.adapters.postgres.models import Base, EnterpriseTrial, Organization, OrganizationMembership, User, UserSubscription
 from securecode.api.app import app
 from securecode.api.security import hash_password
 
@@ -45,6 +45,9 @@ def _seed_user() -> None:
     session.add(UserSubscription(user_id=analyst.id, plan_id='pro', started_at=now - timedelta(days=60), expires_at=now - timedelta(days=30), last_changed_at=now - timedelta(days=60)))
     organization = Organization(id=uuid4(), name='Browser trial', created_at=now)
     session.add(organization)
+    owner = User(id=uuid4(), username='commercial.browser@example.com', password_hash=hash_password(_PASSWORD), active=True, role='organization_owner', created_at=now)
+    session.add(owner)
+    session.add(OrganizationMembership(id=uuid4(), organization_id=organization.id, user_id=owner.id, role='organization_owner', created_at=now))
     session.add(EnterpriseTrial(id=uuid4(), organization_id=organization.id, starts_at=now - timedelta(days=40), expires_at=now - timedelta(days=26), created_at=now - timedelta(days=40)))
     session.commit()
     session.close()
@@ -126,6 +129,22 @@ def main() -> None:
             assert finance_info.value.status == 200
             assert "period_start=2026-01-01" in finance_info.value.url
             assert context.request.get(f"{base_url}/api/v1/admin/finance/export?period_start=2026-01-01&period_end=2026-12-31").status == 200
+            page.set_viewport_size({"width": 390, "height": 800})
+            assert page.locator('#commercialSubscriptionForm').is_visible()
+            assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+            page.select_option('#commercialOwner', label='commercial.browser@example.com')
+            page.fill('#commercialAmount', '25000')
+            today = datetime.now(UTC).date()
+            page.fill('#commercialStart', today.isoformat())
+            page.fill('#commercialEnd', (today + timedelta(days=30)).isoformat())
+            page.fill('#commercialDue', (today + timedelta(days=10)).isoformat())
+            page.once('dialog', lambda dialog: dialog.accept())
+            with page.expect_response(lambda response: response.url.endswith('/api/v1/admin/commercial-subscriptions') and response.request.method == 'POST') as commercial:
+                page.click('#commercialSubscriptionForm button[type="submit"]')
+            assert commercial.value.status == 201
+            page.wait_for_function("() => document.querySelector('#commercialSubscriptionsBody').textContent.includes('commercial.browser@example.com')")
+            assert '25.000' in page.inner_text('#commercialSubscriptionsBody')
+            assert 'Facturable' in page.inner_text('#financeSubscriptionsBody')
             page.set_viewport_size({"width": 390, "height": 800})
             assert page.locator('.top-header #btnOpenLogin').is_visible()
             page.click('#btnToggleSidebar')

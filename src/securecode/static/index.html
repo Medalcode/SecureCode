@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261220-finance-status">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261220-commercial-v1">
 </head>
 <body>
 
@@ -505,7 +505,7 @@
                 <div class="stat-card-header"><span>Estado comercial</span><span class="banner-badge" id="billingModeBadge">—</span></div>
                 <div class="stat-value" style="font-size: 22px;" id="subscriptionChangeStatus">—</div>
                 <div class="stat-subtext" id="subscriptionChangeHelp">Cargando reglas de cambio…</div>
-                <div class="subscription-disclaimer">La suscripción es una demostración y no genera cargos. La prueba de Webpay no cambia el plan.</div>
+                <div class="subscription-disclaimer" id="subscriptionBillingDisclaimer">La suscripción de demostración no genera cargos. La prueba de Webpay no cambia el plan.</div>
               </div>
             </div>
 
@@ -739,12 +739,24 @@
           </div>
 
           <div class="data-table-wrapper" id="adminFinancePanel" data-admin-section="finance" hidden>
-            <div class="data-table-header"><div><div class="data-table-title">Finanzas de plataforma</div><div class="admin-helper">Planes y pruebas registrados; no son cobros ni proyecciones facturables.</div></div><button type="button" class="btn-copy" id="btnExportFinance">Exportar CSV</button></div>
+            <div class="data-table-header"><div><div class="data-table-title">Finanzas de plataforma</div><div class="admin-helper">Suscripciones comerciales, planes y pruebas registrados.</div></div><button type="button" class="btn-copy" id="btnExportFinance">Exportar CSV</button></div>
             <div class="admin-account-summary" aria-label="Resumen financiero"><div><span>Ingresos confirmados</span><strong id="financeRevenue">No disponible</strong></div><div><span>Costos operativos</span><strong id="financeCosts">No disponible</strong></div><div><span>Utilidad neta</span><strong id="financeProfit">No disponible</strong></div></div>
             <p class="admin-helper" id="financeNote"></p>
             <form id="financeFilter" class="admin-filter-row"><label>Desde <input id="financeStart" type="date" class="input-control"></label><label>Hasta <input id="financeEnd" type="date" class="input-control"></label><button type="submit" class="btn-copy">Aplicar filtro</button></form>
-            <p class="admin-helper finance-context">El filtro usa la fecha del último cambio de plan o del inicio de la prueba (UTC). La vigencia se calcula al consultar, no al cierre del período.</p>
+            <p class="admin-helper finance-context">El filtro usa la fecha del último cambio de plan, inicio de prueba o registro comercial (UTC). La vigencia se calcula al consultar.</p>
             <table class="modern-table"><thead><tr><th>Tipo</th><th>Plan</th><th>Vigencia</th><th>Registros</th><th>Facturación</th></tr></thead><tbody id="financeSubscriptionsBody"></tbody></table>
+            <div class="data-table-header"><div><div class="data-table-title">Cobros previstos</div><div class="admin-helper">Compromisos registrados, sin cobro automático ni factura emitida.</div></div></div>
+            <table class="modern-table"><thead><tr><th>Propietario</th><th>Plan</th><th>Monto acordado</th><th>Fecha de cobro prevista</th><th>Último día de vigencia</th></tr></thead><tbody id="commercialSubscriptionsBody"></tbody></table>
+            <form id="commercialSubscriptionForm" class="admin-filter-row">
+              <label>Propietario <select id="commercialOwner" class="input-control" required><option value="">Selecciona propietario</option></select></label>
+              <label>Plan <select id="commercialPlan" class="input-control" required><option value="pro">Pro</option><option value="premium">Premium</option></select></label>
+              <label>Monto acordado (CLP) <input id="commercialAmount" type="number" class="input-control" min="1" max="2000000000" step="1" required></label>
+              <label>Inicio <input id="commercialStart" type="date" class="input-control" required></label>
+              <label>Último día de vigencia <input id="commercialEnd" type="date" class="input-control" required></label>
+              <label>Fecha de cobro prevista <input id="commercialDue" type="date" class="input-control" required></label>
+              <button type="submit" class="btn-copy">Registrar suscripción comercial</button>
+              <p id="commercialFeedback" class="admin-helper" role="status"></p>
+            </form>
           </div>
 
           <!-- Catálogo de Reglas -->
@@ -919,6 +931,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261220-finance-status"></script>
+  <script src="/static/js/app.js?v=20261220-commercial-v1"></script>
 </body>
 </html>

@@ -1,12 +1,15 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     UniqueConstraint,
 )
@@ -192,6 +195,26 @@ class UserSubscription(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CommercialSubscription(Base):
+    """Explicit contractual commitment, never evidence of payment."""
+    __tablename__ = "commercial_subscriptions"
+    __table_args__ = (
+        CheckConstraint('amount_clp > 0', name='ck_commercial_amount_positive'),
+        CheckConstraint('ends_on >= starts_on', name='ck_commercial_period'),
+        CheckConstraint('next_due_on >= starts_on AND next_due_on <= ends_on', name='ck_commercial_due_date'),
+        CheckConstraint("plan_id IN ('pro', 'premium')", name='ck_commercial_plan'),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
+    plan_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount_clp: Mapped[int] = mapped_column(Integer, nullable=False)
+    starts_on: Mapped[date] = mapped_column(Date, nullable=False)
+    ends_on: Mapped[date] = mapped_column(Date, nullable=False)
+    next_due_on: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
 
 
 class SubscriptionEvent(Base):
