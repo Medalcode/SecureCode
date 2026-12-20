@@ -2499,10 +2499,16 @@ def update_organization_repository_authorization(
 @app.get("/api/v1/evaluations/history")
 def evaluation_history(
     limit: int = Query(default=50, ge=1, le=100),
+    start: datetime | None = None,
+    end: datetime | None = None,
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
     """Return immutable evaluation metadata within the caller's authorized scope."""
+    if (start and start.utcoffset() is None) or (end and end.utcoffset() is None):
+        raise HTTPException(status_code=422, detail="Timezone required")
+    if start and end and start >= end:
+        raise HTTPException(status_code=422, detail="Invalid date range")
     query = session.query(EvaluationRecord)
     if is_organization_owner(getattr(current_user, "role", None)):
         membership = _require_organization_owner(session, current_user)
@@ -2512,6 +2518,10 @@ def evaluation_history(
         query = query.filter(EvaluationRecord.requested_by_user_id.in_(member_ids))
     elif not is_platform_admin(getattr(current_user, "role", None)):
         query = query.filter(EvaluationRecord.requested_by_user_id == current_user.id)
+    if start:
+        query = query.filter(EvaluationRecord.evaluated_at >= start)
+    if end:
+        query = query.filter(EvaluationRecord.evaluated_at < end)
     records = query.order_by(EvaluationRecord.evaluated_at.desc()).limit(limit).all()
     return {
         "evaluations": [

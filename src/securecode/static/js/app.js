@@ -997,6 +997,12 @@
     localStorage.removeItem('securecode_history');
     updateHistoryAccess();
     document.getElementById('btnExportHistory')?.addEventListener('click', exportHistoryCSV);
+    document.getElementById('historyFilter')?.addEventListener('submit', event => { event.preventDefault(); loadPersistentHistory(); });
+    document.getElementById('historyClear')?.addEventListener('click', () => {
+      document.getElementById('historyStart').value = '';
+      document.getElementById('historyEnd').value = '';
+      loadPersistentHistory();
+    });
     document.getElementById('btnDownloadEvaluationPdf')?.addEventListener('click', downloadEvaluationPdf);
     document.getElementById('btnDownloadEvaluationJson')?.addEventListener('click', downloadEvaluationJson);
   }
@@ -1023,12 +1029,22 @@
       updateHistoryAccess();
       return;
     }
+    const start = document.getElementById('historyStart')?.value || '';
+    const end = document.getElementById('historyEnd')?.value || '';
+    const status = document.getElementById('historyFilterStatus');
+    if (start && end && start > end) { if (status) status.textContent = 'La fecha inicial debe ser anterior a la final.'; return; }
+    const params = new URLSearchParams({ limit: '100' });
+    if (start) params.set('start', new Date(`${start}T00:00:00`).toISOString());
+    if (end) { const nextDay = new Date(`${end}T00:00:00`); nextDay.setDate(nextDay.getDate() + 1); params.set('end', nextDay.toISOString()); }
+    const sequence = state.historyRequestSequence = (state.historyRequestSequence || 0) + 1;
+    if (status) status.textContent = 'Cargando…';
     try {
-      const res = await authFetch('/api/v1/evaluations/history?limit=20', {
+      const res = await authFetch(`/api/v1/evaluations/history?${params}`, {
         headers: {}
       });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error('No disponible');
       const { evaluations } = await res.json();
+      if (sequence !== state.historyRequestSequence || !state.csrfToken) return;
       state.evalHistory = evaluations.map(item => ({
         id: item.evaluation_id,
         control: item.control_id,
@@ -1038,7 +1054,8 @@
         data: null
       }));
       renderHistoryList();
-    } catch { state.evalHistory = []; renderHistoryList(); }
+      if (status) status.textContent = evaluations.length === 100 ? 'Mostrando las 100 más recientes del período.' : `${evaluations.length} resultados`;
+    } catch { if (sequence === state.historyRequestSequence && status) status.textContent = 'No se pudo cargar el historial.'; }
   }
 
   async function loadHistoricalEvaluation(record) {
@@ -1163,6 +1180,8 @@
 
   function updateHistoryAccess() {
     const authenticated = Boolean(state.csrfToken && state.accessRole);
+    const filter = document.getElementById('historyFilter');
+    if (filter) filter.hidden = !authenticated;
     const exportButton = document.getElementById('btnExportHistory');
     if (exportButton) exportButton.hidden = !authenticated;
     renderHistoryList();

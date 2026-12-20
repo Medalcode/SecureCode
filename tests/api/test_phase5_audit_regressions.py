@@ -123,6 +123,12 @@ def test_phase5_full_two_organization_flow(monkeypatch):
         assert {item["repository"] for item in history_a} == {"alpha/app"}
         assert {item["repository"] for item in history_b} == {"beta/app"}
         assert len(history_a) == len(history_b) == 3
+        filtered = client.get('/api/v1/evaluations/history', headers=owner_a, params={'start': '2000-01-01T00:00:00Z', 'end': '2100-01-01T00:00:00Z'})
+        assert filtered.status_code == 200
+        assert {item['repository'] for item in filtered.json()['evaluations']} == {'alpha/app'}
+        assert client.get('/api/v1/evaluations/history', headers=owner_a, params={'end': '2000-01-01T00:00:00Z'}).json()['evaluations'] == []
+        assert client.get('/api/v1/evaluations/history', headers=owner_a, params={'start': '2100-01-01T00:00:00Z', 'end': '2000-01-01T00:00:00Z'}).status_code == 422
+        assert client.get('/api/v1/evaluations/history', headers=owner_a, params={'start': '2026-01-01T00:00:00'}).status_code == 422
 
         evaluation_id = ids["alpha-GH-001"]
         detail = client.get(f"/api/v1/evaluations/{evaluation_id}", headers=owner_a)

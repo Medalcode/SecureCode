@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261220-header-account">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261220-history-filter">
 </head>
 <body>
 
@@ -92,6 +92,7 @@
       </nav>
 
       <div class="sidebar-section-title"><span>Historial de Auditoría</span><button type="button" class="history-export" id="btnExportHistory" title="Exportar historial CSV" hidden>Exportar</button></div>
+      <form id="historyFilter" class="history-filter" hidden><label>Desde<input id="historyStart" type="date"></label><label>Hasta<input id="historyEnd" type="date"></label><button type="submit">Filtrar</button><button type="button" id="historyClear">Limpiar</button><span id="historyFilterStatus" role="status"></span></form>
       <div class="history-list" id="historyList">
         <!-- Renderizado dinámicamente con JavaScript -->
       </div>
@@ -917,6 +918,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261220-responsive-admin-v2"></script>
+  <script src="/static/js/app.js?v=20261220-history-filter"></script>
 </body>
 </html>

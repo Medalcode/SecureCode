@@ -89,6 +89,12 @@ def main() -> None:
             )
             assert page.evaluate("localStorage.getItem('securecode_token')") is None
             assert page.evaluate("document.querySelector('#userProfileName').textContent") == _USERNAME
+            page.fill('#historyStart', '2026-01-01')
+            page.fill('#historyEnd', '2026-12-31')
+            with page.expect_response(lambda response: '/api/v1/evaluations/history?' in response.url and 'start=' in response.url) as history_info:
+                page.click('#historyFilter button[type="submit"]')
+            assert history_info.value.status == 200
+            page.click('#historyClear')
             assert page.locator('.top-header #btnOpenLogin').is_visible()
             assert page.evaluate("() => { const e = document.querySelector('.content-area'); const before = document.querySelector('#btnOpenLogin').getBoundingClientRect().top; e.scrollTop = 300; return document.querySelector('#btnOpenLogin').getBoundingClientRect().top === before; }")
 
