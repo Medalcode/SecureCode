@@ -90,6 +90,22 @@ def main() -> None:
             assert page.evaluate("localStorage.getItem('securecode_token')") is None
             assert page.evaluate("document.querySelector('#userProfileName').textContent") == _USERNAME
 
+            page.route("**/api/v1/github/repositories/forgerb/SecureCode-GroundTruth/branches", lambda route: route.fulfill(json={"default_branch": "main", "branches": ["main", "feat/gh002-effective-oracle", "gt-experiment-unprotected"]}))
+            page.fill("#repoInput", "forgerb/SecureCode-GroundTruth")
+            page.wait_for_function("() => document.querySelectorAll('#branchOptions option').length === 3")
+            page.fill("#branchInput", "gt-experiment-unprotected")
+            assert page.input_value("#branchInput") == "gt-experiment-unprotected"
+            page.click('[data-view="admin"]')
+            page.wait_for_selector("#adminFinancePanel:not([hidden])")
+            assert page.inner_text("#financeRevenue") == "No disponible"
+            page.fill("#financeStart", "2026-01-01")
+            page.fill("#financeEnd", "2026-12-31")
+            with page.expect_response(lambda response: "/api/v1/admin/finance?" in response.url) as finance_info:
+                page.click("#financeFilter button")
+            assert finance_info.value.status == 200
+            assert "period_start=2026-01-01" in finance_info.value.url
+            assert context.request.get(f"{base_url}/api/v1/admin/finance/export?period_start=2026-01-01&period_end=2026-12-31").status == 200
+
             cookies = {cookie["name"]: cookie for cookie in context.cookies()}
             assert cookies["securecode_session"]["httpOnly"] is True
             assert cookies["securecode_session"]["sameSite"] == "Lax"
