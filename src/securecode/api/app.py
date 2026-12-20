@@ -389,6 +389,7 @@ class UserResponse(BaseModel):
     id: str
     username: str
     active: bool
+    deleted_at: datetime | None = None
     role: Literal["platform_admin", "organization_owner", "analyst"]
     created_at: datetime
     updated_at: datetime | None = None
@@ -1639,7 +1640,7 @@ def resend_email_verification(request: PasswordRecoveryRequest, http_request: Re
 def confirm_email_verification(request: EmailTokenRequest, http_request: Request, session: Session = Depends(get_db_session)):
     _enforce_public_action_limit(session, http_request, "email-confirm")
     user = _consume_account_action_token(session, request.token, _EMAIL_VERIFICATION)
-    if not user.pending_email_activation:
+    if not user.pending_email_activation or user.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El enlace es inválido, expiró o ya fue utilizado")
     now = datetime.now(UTC)
     user.email_verified_at = now
@@ -1818,6 +1819,8 @@ def update_organization_member(
     target = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
     if target_membership is None or target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analyst not found in this organization")
+    if target.deleted_at is not None:
+        raise HTTPException(status_code=409, detail='Restore archived account before modifying it')
     changes: dict[str, object] = {}
     # --- Password resolution path for reset ---
     # XOR: exactamente una de password o generate_temp (si active no cambia).
@@ -2197,6 +2200,7 @@ def _user_response(user: User) -> dict:
         "id": str(user.id),
         "username": user.username,
         "active": user.active,
+        "deleted_at": getattr(user, "deleted_at", None),
         "role": canonical_role(getattr(user, "role", ANALYST)),
         "created_at": user.created_at,
         "updated_at": getattr(user, "updated_at", user.created_at),
@@ -2244,14 +2248,21 @@ def update_user(
     session: Session = Depends(get_db_session),
     current_admin: User = Depends(require_platform_admin),
 ):
+    if request.active is False:
+        session.query(User).filter(User.role.in_([PLATFORM_ADMIN, 'admin']), User.active.is_(True)).order_by(User.id).with_for_update().all()
+        session.refresh(current_admin)
+        if not current_admin.active or current_admin.deleted_at is not None or not is_platform_admin(current_admin.role):
+            raise HTTPException(status_code=403, detail='Platform administrator role required')
     user = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Restore archived account before modifying it")
     if str(user.id) == str(current_admin.id) and request.active is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Administrators cannot remove their own access")
-    removes_admin_access = user.role == PLATFORM_ADMIN and user.active and request.active is False
+    removes_admin_access = is_platform_admin(user.role) and user.active and request.active is False
     if removes_admin_access:
-        active_admins = session.query(User).filter(User.role == PLATFORM_ADMIN, User.active.is_(True)).count()
+        active_admins = session.query(User).filter(User.role.in_([PLATFORM_ADMIN, 'admin']), User.active.is_(True)).count()
         if active_admins <= 1:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Debe existir al menos un administrador activo")
     changes: dict[str, object] = {}
@@ -2282,6 +2293,51 @@ def update_user(
     return _user_response(user)
 
 
+@app.post('/api/v1/admin/users/{user_id}/archive', response_model=UserResponse)
+def archive_user(user_id: UUID, session: Session = Depends(get_db_session), current_admin: User = Depends(require_platform_admin)):
+    """Archive an account, revoke credentials, and retain its audit references."""
+    session.query(User).filter(User.role.in_([PLATFORM_ADMIN, 'admin']), User.active.is_(True)).order_by(User.id).with_for_update().all()
+    session.refresh(current_admin)
+    if not current_admin.active or current_admin.deleted_at is not None or not is_platform_admin(current_admin.role):
+        raise HTTPException(status_code=403, detail='Platform administrator role required')
+    user = session.query(User).filter(User.id == user_id).with_for_update().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail='User not found')
+    if user.id == current_admin.id:
+        raise HTTPException(status_code=400, detail='Cannot archive your own account')
+    if is_organization_owner(user.role):
+        raise HTTPException(status_code=409, detail='Transfer organization ownership before archiving this account')
+    if user.deleted_at is not None:
+        raise HTTPException(status_code=409, detail='Account is already archived')
+    if is_platform_admin(user.role) and user.active and session.query(User).filter(User.role.in_([PLATFORM_ADMIN, 'admin']), User.active.is_(True)).count() <= 1:
+        raise HTTPException(status_code=400, detail='At least one active platform administrator is required')
+    user.active = False
+    user.deleted_at = user.updated_at = datetime.now(UTC)
+    user.pending_email_activation = False
+    _revoke_user_sessions(session, user.id, 'account_archived')
+    _invalidate_account_action_tokens(session, user.id)
+    _record_user_audit(session, current_admin.id, user.id, 'account_archived', {})
+    session.commit()
+    session.refresh(user)
+    return _user_response(user)
+
+
+@app.post('/api/v1/admin/users/{user_id}/unarchive', response_model=UserResponse)
+def unarchive_user(user_id: UUID, session: Session = Depends(get_db_session), current_admin: User = Depends(require_platform_admin)):
+    user = session.query(User).filter(User.id == user_id).with_for_update().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail='User not found')
+    if user.deleted_at is None:
+        raise HTTPException(status_code=409, detail='Account is not archived')
+    user.deleted_at = None
+    user.active = False
+    user.updated_at = datetime.now(UTC)
+    _record_user_audit(session, current_admin.id, user.id, 'account_unarchived', {'active': False})
+    session.commit()
+    session.refresh(user)
+    return _user_response(user)
+
+
 class ActivationRecoveryRequest(BaseModel):
     confirmation: bool
 
@@ -2299,7 +2355,7 @@ def restore_email_activation(
     user = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.active or user.email_verified_at is not None or user.pending_email_activation:
+    if user.deleted_at is not None or user.active or user.email_verified_at is not None or user.pending_email_activation:
         raise HTTPException(status_code=409, detail="La cuenta no es elegible para recuperar la activación")
     _invalidate_account_action_tokens(session, user.id)
     user.pending_email_activation = True

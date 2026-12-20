@@ -21,6 +21,7 @@ class UserStub:
         self.username = username
         self.role = role
         self.active = active
+        self.deleted_at = None
         self.pending_email_activation = False
         self.password_hash = ""
         self.created_at = datetime.now(timezone.utc)

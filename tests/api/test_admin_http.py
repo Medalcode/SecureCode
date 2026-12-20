@@ -124,6 +124,31 @@ def test_admin_finance_requires_platform_admin(admin_client):
     assert client.get("/api/v1/admin/finance", headers={"Authorization": f"Bearer {login.json()['access_token']}"}).status_code == 403
 
 
+def test_archived_account_is_recoverable_but_not_automatically_active(admin_client):
+    client, headers = admin_client
+    created = client.post('/api/v1/admin/users', headers=headers, json={'username': 'archive@example.com', 'password': 'StrongPassword#2026', 'role': 'platform_admin'})
+    user_id = created.json()['id']
+    session = app.dependency_overrides[get_db_session]()
+    archived_headers = {'Authorization': f'Bearer {issue_access_token(session, UUID(user_id))}'}
+    assert client.get('/api/v1/auth/me', headers=archived_headers).status_code == 200
+    archived = client.post(f'/api/v1/admin/users/{user_id}/archive', headers=headers)
+    assert archived.status_code == 200
+    assert archived.json()['deleted_at'] is not None and archived.json()['active'] is False
+    assert client.get('/api/v1/auth/me', headers=archived_headers).status_code == 401
+    assert any(event['action'] == 'account_archived' for event in client.get('/api/v1/admin/user-audit-events', headers=headers).json())
+    assert client.patch(f'/api/v1/admin/users/{user_id}', headers=headers, json={'active': True}).status_code == 409
+    restored = client.post(f'/api/v1/admin/users/{user_id}/unarchive', headers=headers)
+    assert restored.status_code == 200
+    assert restored.json()['deleted_at'] is None and restored.json()['active'] is False
+    assert client.post(f'/api/v1/admin/users/{user_id}/archive').status_code == 401
+
+
+def test_admin_cannot_archive_own_account(admin_client):
+    client, headers = admin_client
+    own_id = client.get('/api/v1/admin/users', headers=headers).json()[0]['id']
+    assert client.post(f'/api/v1/admin/users/{own_id}/archive', headers=headers).status_code == 400
+
+
 def test_platform_admin_cannot_provision_customer_users_through_internal_crud(admin_client):
     client, admin_headers = admin_client
     created = client.post("/api/v1/admin/users", headers=admin_headers, json={
@@ -152,6 +177,9 @@ def test_organization_owner_controls_customer_finops_subscription_and_repository
     })
     assert login.status_code == 200
     owner_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    admin_id = client.get('/api/v1/admin/users', headers=admin_client[1]).json()[0]['id']
+    assert client.post(f'/api/v1/admin/users/{admin_id}/archive', headers=owner_headers).status_code == 403
+    assert client.post(f'/api/v1/admin/users/{admin_id}/unarchive', headers=owner_headers).status_code == 403
     analyst = client.post("/api/v1/organization/members", headers=owner_headers, json={
         "username": "analyst.contract@example.com", "password": "AnalystPassword#2026",
     })
@@ -159,6 +187,10 @@ def test_organization_owner_controls_customer_finops_subscription_and_repository
     analyst_id = analyst.json()["id"]
     session = app.dependency_overrides[get_db_session]()
     analyst_headers = {"Authorization": f"Bearer {issue_access_token(session, UUID(analyst_id))}"}
+    assert client.post(f'/api/v1/admin/users/{admin_id}/archive', headers=analyst_headers).status_code == 403
+    assert client.post(f'/api/v1/admin/users/{admin_id}/unarchive', headers=analyst_headers).status_code == 403
+    owner_id = session.query(User).filter(User.username == 'owner.contract@example.com').one().id
+    assert client.post(f'/api/v1/admin/users/{owner_id}/archive', headers=admin_client[1]).status_code == 409
 
     settings = client.patch("/api/v1/settings", headers=analyst_headers, json={
         "default_repository": "Medalcode/SecureCode-Ground-Truth",

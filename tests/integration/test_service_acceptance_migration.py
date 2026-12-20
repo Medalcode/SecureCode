@@ -19,6 +19,7 @@ def test_service_acceptance_migration_upgrades_and_downgrades_on_sqlite(tmp_path
     Base.metadata.create_all(engine, tables=tables)
     with engine.begin() as connection:
         connection.exec_driver_sql("ALTER TABLE users DROP COLUMN pending_email_activation")
+        connection.exec_driver_sql("ALTER TABLE users DROP COLUMN deleted_at")
         connection.exec_driver_sql("ALTER TABLE evaluation_records DROP COLUMN rule_snapshot")
     engine.dispose()
 

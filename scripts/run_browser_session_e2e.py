@@ -39,6 +39,7 @@ def _seed_user() -> None:
         role="platform_admin",
         created_at=datetime.now(UTC),
     ))
+    session.add(User(id=uuid4(), username='archive.browser@example.com', password_hash=hash_password(_PASSWORD), active=True, role='analyst', created_at=datetime.now(UTC)))
     session.commit()
     session.close()
     engine.dispose()
@@ -121,6 +122,18 @@ def main() -> None:
             page.click('[data-admin-target="users"]')
             assert page.locator('#adminUserManagement').is_visible()
             assert not page.locator('#adminFinancePanel').is_visible()
+            row = page.locator('#adminUsersBody tr', has_text='archive.browser@example.com')
+            assert 'Analista' in row.inner_text()
+            page.once('dialog', lambda dialog: dialog.accept())
+            row.locator('[data-action="archive"]').click()
+            page.select_option('#adminStatusFilter', 'archived')
+            archived_row = page.locator('#adminUsersBody tr', has_text='archive.browser@example.com')
+            archived_row.wait_for()
+            assert 'Eliminado' in archived_row.inner_text()
+            page.once('dialog', lambda dialog: dialog.accept())
+            archived_row.locator('[data-action="unarchive"]').click()
+            page.select_option('#adminStatusFilter', 'inactive')
+            page.locator('#adminUsersBody tr', has_text='archive.browser@example.com').wait_for()
             assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
             page.set_viewport_size({"width": 1280, "height": 800})
 

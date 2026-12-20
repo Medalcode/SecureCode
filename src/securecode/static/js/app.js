@@ -2027,11 +2027,11 @@
     const users = state.adminUsers.filter(user =>
       (!search || user.username.toLowerCase().includes(search)) &&
       (!role || user.role === role) &&
-      (!status || (status === 'active') === Boolean(user.active))
+      (status === 'archived' ? Boolean(user.deleted_at) : !user.deleted_at && (!status || (status === 'active') === Boolean(user.active)))
     );
     const count = document.getElementById('adminUserCount');
     if (count) count.textContent = `${users.length} de ${state.adminUsers.length} cuentas`;
-    const activeUsers = state.adminUsers.filter(user => user.active).length;
+    const activeUsers = state.adminUsers.filter(user => user.active && !user.deleted_at).length;
     const administrators = state.adminUsers.filter(user => user.role === 'platform_admin' && user.active).length;
     document.getElementById('adminTotalUsers').textContent = String(state.adminUsers.length);
     document.getElementById('adminActiveUsers').textContent = String(activeUsers);
@@ -2039,9 +2039,10 @@
     body.innerHTML = users.map(user => {
         const action = user.username === state.user.username
           ? '<span class="admin-helper">Cuenta actual</span>'
-          : `<div class="admin-action-group"><button class="btn-inline-danger" data-action="active" data-user-id="${escapeHTML(user.id)}" data-active="${user.active}">${user.active ? 'Desactivar' : 'Activar'}</button><button class="btn-copy" data-action="password" data-user-id="${escapeHTML(user.id)}">Restablecer</button></div>`;
+          : user.deleted_at ? `<button class="btn-copy" data-action="unarchive" data-user-id="${escapeHTML(user.id)}">Restaurar</button>` : `<div class="admin-action-group"><button class="btn-inline-danger" data-action="active" data-user-id="${escapeHTML(user.id)}" data-active="${user.active}">${user.active ? 'Desactivar' : 'Activar'}</button><button class="btn-copy" data-action="password" data-user-id="${escapeHTML(user.id)}">Restablecer</button>${user.role === 'organization_owner' ? '' : `<button class="btn-inline-danger" data-action="archive" data-user-id="${escapeHTML(user.id)}">Eliminar</button>`}</div>`;
         const activity = user.last_login_at || user.updated_at || user.created_at;
-        return `<tr><td>${escapeHTML(user.username)}</td><td>Platform Admin</td><td>${user.active ? 'Activo' : 'Desactivado'}</td><td>${activity ? new Date(activity).toLocaleString() : 'Sin registros'}</td><td>${action}</td></tr>`;
+        const roleNames = {platform_admin: 'Platform Admin', organization_owner: 'Propietario', analyst: 'Analista'};
+        return `<tr><td>${escapeHTML(user.username)}</td><td>${escapeHTML(roleNames[user.role] || user.role)}</td><td>${user.deleted_at ? 'Eliminado' : user.active ? 'Activo' : 'Desactivado'}</td><td>${activity ? new Date(activity).toLocaleString() : 'Sin registros'}</td><td>${action}</td></tr>`;
       }).join('') || '<tr><td colspan="5">No hay cuentas que coincidan con los filtros.</td></tr>';
     body.querySelectorAll('[data-user-id]').forEach(button => button.addEventListener('click', () => manageUserAction(button)));
   }
@@ -2175,6 +2176,17 @@
   async function manageUserAction(button) {
     const action = button.dataset.action;
     const username = button.closest('tr')?.querySelector('td')?.textContent || 'este usuario';
+    if (action === 'archive' || action === 'unarchive') {
+      const message = action === 'archive' ? `¿Eliminar lógicamente a ${username}? Se revocará su acceso y se conservará la auditoría. Podrás restaurarlo.` : `¿Restaurar a ${username}? La cuenta quedará desactivada hasta que se active explícitamente.`;
+      if (!window.confirm(message)) return;
+      try {
+        const response = await authFetch(`/api/v1/admin/users/${encodeURIComponent(button.dataset.userId)}/${action}`, { method: 'POST' });
+        if (!response.ok) throw new Error(await getApiError(response, 'No se pudo actualizar la cuenta.'));
+        await refreshAdminUsers();
+        setAdminFeedback('Cuenta actualizada correctamente.', 'success');
+      } catch (error) { setAdminFeedback(error.message, 'error'); }
+      return;
+    }
     if (action === 'active' && button.dataset.active === 'true' && !window.confirm(`¿Desactivar el acceso de ${username}? Podrás reactivarlo después.`)) return;
     if (action === 'role' && !window.confirm(`¿Cambiar el rol de ${username}? El nuevo permiso tendrá efecto en su próximo inicio de sesión.`)) return;
     const payload = action === 'active'
