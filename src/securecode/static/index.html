@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261207-detailed-reports">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261220-responsive-admin-v2">
 </head>
 <body>
 
@@ -81,16 +81,16 @@
           <span>Mi Organización</span>
         </button>
 
-        <button class="nav-item" data-view="admin" data-title="Consola de Administración" hidden aria-hidden="true">
+        <button class="nav-item" data-view="admin" data-title="Consola de Administración" aria-expanded="false" aria-controls="adminSubmenu" hidden aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="4 17 10 11 4 5"></polyline>
             <line x1="12" y1="19" x2="20" y2="19"></line>
           </svg>
-          <span>Administración TI</span>
+          <span>Administración TI</span><span class="admin-chevron" aria-hidden="true">⌄</span>
         </button>
+        <div class="admin-submenu" id="adminSubmenu" hidden><button type="button" data-admin-target="overview">Resumen</button><button type="button" data-admin-target="finance">Finanzas</button><button type="button" data-admin-target="rules">Controles</button><button type="button" data-admin-target="users">Cuentas</button><button type="button" data-admin-target="audit">Auditoría administrativa</button></div>
       </nav>
 
-      <details class="admin-submenu" id="adminSubmenu" hidden><summary>Secciones de Administración TI</summary><button type="button" data-admin-target="overview">Resumen</button><button type="button" data-admin-target="finance">Finanzas</button><button type="button" data-admin-target="rules">Controles</button><button type="button" data-admin-target="users">Cuentas</button><button type="button" data-admin-target="audit">Auditoría administrativa</button></details>
       <div class="sidebar-section-title"><span>Historial de Auditoría</span><button type="button" class="history-export" id="btnExportHistory" title="Exportar historial CSV" hidden>Exportar</button></div>
       <div class="history-list" id="historyList">
         <!-- Renderizado dinámicamente con JavaScript -->
@@ -920,6 +920,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261219-gh002-v3"></script>
+  <script src="/static/js/app.js?v=20261220-responsive-admin-v2"></script>
 </body>
 </html>

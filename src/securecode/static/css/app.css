@@ -1264,6 +1264,10 @@ body {
 
 /* Responsive */
 @media (max-width: 768px) {
+  #view-admin .admin-create-row, #view-admin .admin-user-form, #view-admin .input-group, #view-admin .password-control { min-width: 0; max-width: 100%; }
+  #view-admin .admin-user-form { grid-template-columns: minmax(0, 1fr); }
+  #view-admin .password-control .input-control { min-width: 0; }
+  #view-admin .data-table-header > div { min-width: 0; overflow-wrap: anywhere; }
   .sidebar {
     position: fixed;
     top: 0;
@@ -1644,4 +1648,23 @@ body {
 @media (max-width: 768px) {
   .sidebar-header { min-height: 64px; padding: 12px 16px; }
   .content-area { background: none; }
+}
+
+/* Admin navigation and narrow-screen tables. */
+.main-wrapper, .content-area, .view-panel { min-width: 0; }
+.admin-chevron { margin-left: auto; transition: transform .2s ease; }
+[aria-expanded="true"] .admin-chevron { transform: rotate(180deg); }
+.sidebar-nav .admin-submenu { padding: 2px 0 8px 35px; }
+.sidebar-nav .admin-submenu[hidden] { display: none; }
+.sidebar-nav .admin-submenu button { display: block; width: 100%; padding: 9px 12px; border: 0; border-radius: 9px; text-align: left; font: inherit; color: var(--text-muted); background: transparent; cursor: pointer; }
+.sidebar-nav .admin-submenu button:hover, .sidebar-nav .admin-submenu button[aria-current="page"] { color: var(--accent-primary); background: var(--bg-surface-hover); }
+@media (max-width: 768px) {
+  #view-admin .modern-table { min-width: 0; display: block; }
+  #view-admin .modern-table thead { display: none; }
+  #view-admin .modern-table tbody, #view-admin .modern-table tr, #view-admin .modern-table td { display: block; width: 100%; }
+  #view-admin .modern-table tr { padding: 12px 16px; border-bottom: 1px solid var(--border-subtle); }
+  #view-admin .modern-table td { padding: 6px 0; border: 0; overflow-wrap: anywhere; white-space: normal; }
+  #view-admin .modern-table td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 2px; color: var(--text-muted); font-size: 11px; font-weight: 700; }
+  #view-admin .data-table-header { flex-wrap: wrap; gap: 12px; }
+  #view-admin .evaluator-hero h1 { font-size: clamp(30px, 8vw, 42px); overflow-wrap: anywhere; }
 }

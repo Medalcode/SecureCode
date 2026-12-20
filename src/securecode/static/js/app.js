@@ -265,6 +265,14 @@
     navItems.forEach(item => {
       item.addEventListener('click', () => {
         if (item.dataset.view === 'admin' && !isPlatformAdmin()) return;
+        if (item.dataset.view === 'admin') {
+          const menu = document.getElementById('adminSubmenu');
+          if (menu) {
+            menu.hidden = !menu.hidden;
+            item.setAttribute('aria-expanded', String(!menu.hidden));
+          }
+          return;
+        }
         if (item.dataset.view === 'organization' && !isOrganizationOwner()) return;
         if (item.dataset.view === 'management-report' && !isOrganizationOwner()) return;
         switchView(item.dataset.view, item.dataset.title);
@@ -325,7 +333,8 @@
     const settingsNav = document.querySelector('.nav-item[data-view="settings"]');
     const allowed = isPlatformAdmin();
     const adminSubmenu = document.getElementById('adminSubmenu');
-    if (adminSubmenu) adminSubmenu.hidden = !allowed;
+    if (adminSubmenu && !allowed) adminSubmenu.hidden = true;
+    if (adminNav && !allowed) adminNav.setAttribute('aria-expanded', 'false');
     if (adminNav) {
       adminNav.hidden = !allowed;
       adminNav.setAttribute('aria-hidden', String(!allowed));
@@ -1858,6 +1867,16 @@
 
   // --- Consola de Administración ---
   function initAdminConsole() {
+    document.querySelectorAll('#view-admin table').forEach(table => {
+      const labelRows = () => {
+        const headers = Array.from(table.querySelectorAll('thead th'), cell => cell.textContent.trim());
+        table.querySelectorAll('tbody tr').forEach(row => row.querySelectorAll('td').forEach((cell, index) => {
+          if (!cell.hasAttribute('colspan')) cell.dataset.label = headers[index] || '';
+        }));
+      };
+      new MutationObserver(labelRows).observe(table.tBodies[0], { childList: true, subtree: true });
+      labelRows();
+    });
     function selectAdminSection(section) {
       document.querySelectorAll('#view-admin [data-admin-section]').forEach(element => {
         element.classList.toggle('admin-section-inactive', element.dataset.adminSection !== section);
@@ -1871,6 +1890,7 @@
       if (!isPlatformAdmin()) return;
       selectAdminSection(button.dataset.adminTarget);
       switchView('admin', 'Consola de Administración');
+      document.querySelector('.content-area')?.scrollTo({ top: 0 });
     }));
     const btnSimulate = document.getElementById('btnSimulateAudit');
     const createUserForm = document.getElementById('createUserForm');

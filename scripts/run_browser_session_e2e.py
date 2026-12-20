@@ -96,7 +96,7 @@ def main() -> None:
             page.fill("#branchInput", "gt-experiment-unprotected")
             assert page.input_value("#branchInput") == "gt-experiment-unprotected"
             page.click('[data-view="admin"]')
-            page.locator('#adminSubmenu summary').click()
+            assert page.locator('#adminSubmenu').is_visible()
             page.click('[data-admin-target="finance"]')
             page.wait_for_selector("#adminFinancePanel:not([hidden])")
             assert page.inner_text("#financeRevenue") == "No disponible"
