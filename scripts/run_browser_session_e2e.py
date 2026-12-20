@@ -3,7 +3,7 @@ import socket
 import tempfile
 import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from securecode.adapters.postgres.models import Base, User
+from securecode.adapters.postgres.models import Base, EnterpriseTrial, Organization, User, UserSubscription
 from securecode.api.app import app
 from securecode.api.security import hash_password
 
@@ -39,7 +39,13 @@ def _seed_user() -> None:
         role="platform_admin",
         created_at=datetime.now(UTC),
     ))
-    session.add(User(id=uuid4(), username='archive.browser@example.com', password_hash=hash_password(_PASSWORD), active=True, role='analyst', created_at=datetime.now(UTC)))
+    analyst = User(id=uuid4(), username='archive.browser@example.com', password_hash=hash_password(_PASSWORD), active=True, role='analyst', created_at=datetime.now(UTC))
+    session.add(analyst)
+    now = datetime.now(UTC)
+    session.add(UserSubscription(user_id=analyst.id, plan_id='pro', started_at=now - timedelta(days=60), expires_at=now - timedelta(days=30), last_changed_at=now - timedelta(days=60)))
+    organization = Organization(id=uuid4(), name='Browser trial', created_at=now)
+    session.add(organization)
+    session.add(EnterpriseTrial(id=uuid4(), organization_id=organization.id, starts_at=now - timedelta(days=40), expires_at=now - timedelta(days=26), created_at=now - timedelta(days=40)))
     session.commit()
     session.close()
     engine.dispose()
@@ -109,6 +115,10 @@ def main() -> None:
             page.click('[data-admin-target="finance"]')
             page.wait_for_selector("#adminFinancePanel:not([hidden])")
             assert page.inner_text("#financeRevenue") == "No disponible"
+            assert 'pro' in page.inner_text('#financeSubscriptionsBody').lower()
+            assert 'Enterprise Trial' in page.inner_text('#financeSubscriptionsBody')
+            assert page.locator('#financeSubscriptionsBody tr').count() == 2
+            assert page.inner_text('#financeSubscriptionsBody').count('Vencido') == 2
             page.fill("#financeStart", "2026-01-01")
             page.fill("#financeEnd", "2026-12-31")
             with page.expect_response(lambda response: "/api/v1/admin/finance?" in response.url) as finance_info:

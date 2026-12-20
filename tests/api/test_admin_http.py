@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -7,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from securecode.adapters.postgres.models import Base, User
+from securecode.adapters.postgres.models import Base, EnterpriseTrial, Organization, User, UserSubscription
 from securecode.api.app import app
 from securecode.api.dependencies import get_db_session
 from securecode.api.security import hash_password
@@ -109,6 +109,31 @@ def test_admin_finance_never_converts_entitlements_into_revenue(admin_client):
     assert exported.headers["content-type"].startswith("text/csv")
 
 
+def test_finance_shows_expired_current_and_trials_without_treating_them_as_revenue(admin_client):
+    client, headers = admin_client
+    session = app.dependency_overrides[get_db_session]()
+    now = datetime.now(UTC)
+    for i, (start, end) in enumerate(((now - timedelta(days=60), now - timedelta(days=30)), (now - timedelta(days=1), now + timedelta(days=5)))):
+        user = User(id=uuid4(), username=f'finance{i}@example.test', password_hash='test', active=True, role='analyst', created_at=now)
+        session.add(user)
+        session.add(UserSubscription(user_id=user.id, plan_id='pro', started_at=start, expires_at=end, last_changed_at=start))
+    org = Organization(id=uuid4(), name='Finance Trial', created_at=now)
+    session.add(org)
+    session.add(EnterpriseTrial(id=uuid4(), organization_id=org.id, starts_at=now - timedelta(days=40), expires_at=now - timedelta(days=26), created_at=now - timedelta(days=40)))
+    session.commit()
+    response = client.get('/api/v1/admin/finance', headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    rows = {(row['record_type'], row['plan_id'], row['status']): row['count'] for row in payload['entitlement_summary']}
+    assert rows == {('subscription', 'pro', 'expired'): 1, ('subscription', 'pro', 'active'): 1, ('trial', 'enterprise_trial', 'expired'): 1}
+    assert payload['confirmed_revenue_clp'] is None
+    filtered = client.get('/api/v1/admin/finance', headers=headers, params={'period_start': (now - timedelta(days=2)).date().isoformat()}).json()
+    assert [(row['record_type'], row['status'], row['count']) for row in filtered['entitlement_summary']] == [('subscription', 'active', 1)]
+    csv = client.get('/api/v1/admin/finance/export', headers=headers).text
+    assert 'enterprise_trial' in csv and 'expired' in csv and 'non_billable' in csv
+    assert client.get('/api/v1/admin/finance', headers=headers, params={'period_start': '2030-01-01', 'period_end': '2020-01-01'}).status_code == 422
+
+
 def test_admin_finance_requires_platform_admin(admin_client):
     client, _ = admin_client
     registration = client.post("/api/v1/auth/register", json={
@@ -187,6 +212,10 @@ def test_organization_owner_controls_customer_finops_subscription_and_repository
     analyst_id = analyst.json()["id"]
     session = app.dependency_overrides[get_db_session]()
     analyst_headers = {"Authorization": f"Bearer {issue_access_token(session, UUID(analyst_id))}"}
+    for path in ('/api/v1/admin/finance', '/api/v1/admin/finance/export'):
+        assert client.get(path, headers=owner_headers).status_code == 403
+        assert client.get(path, headers=analyst_headers).status_code == 403
+        assert client.get(path).status_code == 401
     assert client.post(f'/api/v1/admin/users/{admin_id}/archive', headers=analyst_headers).status_code == 403
     assert client.post(f'/api/v1/admin/users/{admin_id}/unarchive', headers=analyst_headers).status_code == 403
     owner_id = session.query(User).filter(User.username == 'owner.contract@example.com').one().id

@@ -1,5 +1,7 @@
 import re
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 _GITHUB_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
@@ -121,6 +123,14 @@ class AdminFinanceSubscriptionRow(BaseModel):
     billing_status: str = "non_billable"
 
 
+class AdminFinanceEntitlementRow(BaseModel):
+    record_type: Literal['subscription', 'trial']
+    plan_id: str
+    status: Literal['active', 'expired', 'future']
+    count: int
+    billing_status: Literal['non_billable'] = 'non_billable'
+
+
 class AdminFinanceResponse(BaseModel):
     period_start: str | None = None
     period_end: str | None = None
@@ -131,6 +141,8 @@ class AdminFinanceResponse(BaseModel):
     net_profit_clp: int | None = None
     active_non_billable_subscriptions: int
     subscriptions_by_plan: list[AdminFinanceSubscriptionRow]
+    entitlement_summary: list[AdminFinanceEntitlementRow]
+    as_of: str
     note: str
 
 

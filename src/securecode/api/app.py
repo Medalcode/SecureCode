@@ -1,6 +1,8 @@
+import csv
 import hashlib
 import html
 import ipaddress
+import io
 import json
 import logging
 import os
@@ -29,6 +31,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from securecode.adapters.github import GitHubSCMProvider, list_repository_branches
 from securecode.adapters.postgres.models import (
     AccountActionToken,
+    EnterpriseTrial,
     EnterpriseTrialRepository,
     EnterpriseTrialUsage,
     EvaluationRecord,
@@ -61,6 +64,7 @@ from securecode.api.email_delivery import EmailDeliveryError, send_resend_email
 from securecode.api.public_site import LEGAL_CONTENT, public_page
 from securecode.api.schemas import (
     AdminFinanceResponse,
+    AdminFinanceEntitlementRow,
     AdminFinanceSubscriptionRow,
     EvaluationResponse,
     EvidenceResponse,
@@ -486,6 +490,7 @@ class SubscriptionResponse(BaseModel):
     plan_id: Literal["pro", "premium"]
     started_at: datetime
     expires_at: datetime
+    status: Literal['active', 'expired', 'future']
     last_changed_at: datetime
     can_change: bool
     next_change_at: datetime
@@ -1096,10 +1101,12 @@ def _subscription_response(subscription: UserSubscription) -> dict:
     expires_at = _as_utc(subscription.expires_at)
     last_changed_at = _as_utc(subscription.last_changed_at)
     next_change_at = last_changed_at + _SUBSCRIPTION_PERIOD
+    now = datetime.now(UTC)
     return {
         "plan_id": subscription.plan_id,
         "started_at": started_at,
         "expires_at": expires_at,
+        "status": 'future' if started_at > now else 'expired' if expires_at <= now else 'active',
         "last_changed_at": last_changed_at,
         "can_change": datetime.now(UTC) >= next_change_at,
         "next_change_at": next_change_at,
@@ -2909,30 +2916,41 @@ def get_github_repository_branches(
 
 def _admin_finance_snapshot(session: Session, period_start: date | None, period_end: date | None) -> AdminFinanceResponse:
     """Expose only facts stored by SecureCode; it has no production ledger."""
-    query = session.query(UserSubscription.plan_id, func.count(UserSubscription.user_id)).filter(
-        UserSubscription.started_at <= datetime.now(UTC), UserSubscription.expires_at > datetime.now(UTC)
-    )
-    # Subscription rows are entitlement records, not payments.  Date filters
-    # intentionally apply to their most recent change and never manufacture a
-    # monetary value from a plan price.
     if period_start and period_end and period_start > period_end:
         raise HTTPException(status_code=422, detail="Invalid date range")
+    if period_end == date.max:
+        raise HTTPException(status_code=422, detail="End date exceeds supported range")
+    now = datetime.now(UTC)
+    subscription_state = case((UserSubscription.started_at > now, 'future'), (UserSubscription.expires_at <= now, 'expired'), else_='active')
+    trial_state = case((EnterpriseTrial.starts_at > now, 'future'), (EnterpriseTrial.expires_at <= now, 'expired'), else_='active')
+    query = session.query(UserSubscription.plan_id, subscription_state.label('record_state'), func.count(UserSubscription.user_id))
+    trial_query = session.query(trial_state.label('record_state'), func.count(EnterpriseTrial.id))
+    # Dates refer to the last plan change or trial start, not revenue or activity.
     if period_start:
-        query = query.filter(UserSubscription.last_changed_at >= datetime.combine(period_start, datetime_time.min, tzinfo=UTC))
+        lower = datetime.combine(period_start, datetime_time.min, tzinfo=UTC)
+        query = query.filter(UserSubscription.last_changed_at >= lower)
+        trial_query = trial_query.filter(EnterpriseTrial.starts_at >= lower)
     if period_end:
-        query = query.filter(UserSubscription.last_changed_at < datetime.combine(period_end + timedelta(days=1), datetime_time.min, tzinfo=UTC))
-    rows = query.group_by(UserSubscription.plan_id).order_by(UserSubscription.plan_id).all()
+        upper = datetime.combine(period_end + timedelta(days=1), datetime_time.min, tzinfo=UTC)
+        query = query.filter(UserSubscription.last_changed_at < upper)
+        trial_query = trial_query.filter(EnterpriseTrial.starts_at < upper)
+    rows = query.group_by(UserSubscription.plan_id, subscription_state).order_by(UserSubscription.plan_id, subscription_state).all()
+    trials = trial_query.group_by(trial_state).order_by(trial_state).all()
     subscriptions = [
         AdminFinanceSubscriptionRow(plan_id=plan_id, active_subscriptions=count)
-        for plan_id, count in rows
+        for plan_id, record_state, count in rows if record_state == 'active'
     ]
+    summary = [AdminFinanceEntitlementRow(record_type='subscription', plan_id=plan_id, status=record_state, count=count) for plan_id, record_state, count in rows]
+    summary.extend(AdminFinanceEntitlementRow(record_type='trial', plan_id='enterprise_trial', status=record_state, count=count) for record_state, count in trials)
     return AdminFinanceResponse(
         period_start=period_start.isoformat() if period_start else None,
         period_end=period_end.isoformat() if period_end else None,
         active_non_billable_subscriptions=sum(row.active_subscriptions for row in subscriptions),
         subscriptions_by_plan=subscriptions,
-        note=("No hay libro mayor de cobros ni fuente de costos conectada. Las suscripciones y el sandbox "
-              "no se presentan como ingresos, costos ni ganancias confirmadas."),
+        entitlement_summary=summary,
+        as_of=now.isoformat(),
+        note=("Sin fuente conectada de cobros o costos. Los planes y pruebas son registros no facturables; "
+              "pueden corresponder a la misma organización y no representan clientes únicos ni ingresos."),
     )
 
 
@@ -2954,9 +2972,13 @@ def export_admin_finance_csv(
     _: User = Depends(require_platform_admin),
 ):
     snapshot = _admin_finance_snapshot(session, period_start, period_end)
-    lines = ["plan_id,active_non_billable_subscriptions,billing_status"]
-    lines.extend(f'{row.plan_id},{row.active_subscriptions},{row.billing_status}' for row in snapshot.subscriptions_by_plan)
-    return PlainTextResponse("\n".join(lines) + "\n", media_type="text/csv", headers={"Content-Disposition": "attachment; filename=securecode-finance.csv"})
+    output = io.StringIO(newline='')
+    writer = csv.writer(output)
+    writer.writerow(['record_type', 'plan_id', 'status', 'count', 'billing_status', 'as_of_utc'])
+    for row in snapshot.entitlement_summary:
+        safe_plan = "'" + row.plan_id if row.plan_id.lstrip().startswith(('=', '+', '-', '@')) else row.plan_id
+        writer.writerow([row.record_type, safe_plan, row.status, row.count, row.billing_status, snapshot.as_of])
+    return PlainTextResponse(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=securecode-finance.csv", "Cache-Control": "no-store"})
 
 from securecode.api.schemas import (
     GH002EvaluationRequest,

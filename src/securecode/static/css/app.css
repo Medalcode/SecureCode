@@ -273,6 +273,7 @@ body {
 .data-table-wrapper { min-width: 0; max-width: 100%; overflow-x: auto; }
 .modern-table, .data-table { min-width: 620px; }
 .admin-helper { overflow-wrap: anywhere; }
+.finance-context { padding: 0 20px 12px; }
 
 .history-item {
   display: flex;

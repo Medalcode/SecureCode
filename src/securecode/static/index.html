@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261220-history-filter">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261220-finance-status">
 </head>
 <body>
 
@@ -739,11 +739,12 @@
           </div>
 
           <div class="data-table-wrapper" id="adminFinancePanel" data-admin-section="finance" hidden>
-            <div class="data-table-header"><div><div class="data-table-title">Finanzas de plataforma</div><div class="admin-helper">Datos verificables: no convierte planes ni Webpay sandbox en recaudación.</div></div><button type="button" class="btn-copy" id="btnExportFinance">Exportar CSV</button></div>
+            <div class="data-table-header"><div><div class="data-table-title">Finanzas de plataforma</div><div class="admin-helper">Planes y pruebas registrados; no son cobros ni proyecciones facturables.</div></div><button type="button" class="btn-copy" id="btnExportFinance">Exportar CSV</button></div>
             <div class="admin-account-summary" aria-label="Resumen financiero"><div><span>Ingresos confirmados</span><strong id="financeRevenue">No disponible</strong></div><div><span>Costos operativos</span><strong id="financeCosts">No disponible</strong></div><div><span>Utilidad neta</span><strong id="financeProfit">No disponible</strong></div></div>
             <p class="admin-helper" id="financeNote"></p>
-            <form id="financeFilter" class="admin-filter-row"><label>Desde <input id="financeStart" type="date" class="input-control"></label><label>Hasta <input id="financeEnd" type="date" class="input-control"></label><button type="submit" class="btn-copy">Filtrar cambios de plan</button></form>
-            <table class="modern-table"><thead><tr><th>Plan</th><th>Suscripciones activas</th><th>Estado de cobro</th></tr></thead><tbody id="financeSubscriptionsBody"></tbody></table>
+            <form id="financeFilter" class="admin-filter-row"><label>Desde <input id="financeStart" type="date" class="input-control"></label><label>Hasta <input id="financeEnd" type="date" class="input-control"></label><button type="submit" class="btn-copy">Aplicar filtro</button></form>
+            <p class="admin-helper finance-context">El filtro usa la fecha del último cambio de plan o del inicio de la prueba (UTC). La vigencia se calcula al consultar, no al cierre del período.</p>
+            <table class="modern-table"><thead><tr><th>Tipo</th><th>Plan</th><th>Vigencia</th><th>Registros</th><th>Facturación</th></tr></thead><tbody id="financeSubscriptionsBody"></tbody></table>
           </div>
 
           <!-- Catálogo de Reglas -->
@@ -918,6 +919,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261220-account-archive"></script>
+  <script src="/static/js/app.js?v=20261220-finance-status"></script>
 </body>
 </html>

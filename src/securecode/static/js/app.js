@@ -1339,7 +1339,7 @@
     document.getElementById('reportRepositoryCount').textContent = `${summary.unique_authorized_repositories ?? 0} repositorios autorizados`;
     document.getElementById('reportPlanName').textContent = subscription.plan_name || '—';
     document.getElementById('reportPlanPeriod').textContent = subscription.expires_at
-      ? `Vigente hasta ${new Date(subscription.expires_at).toLocaleDateString('es-CL')}` : 'Sin período informado';
+      ? `${new Date(subscription.expires_at) <= new Date() ? 'Venció' : 'Vigente hasta'} ${new Date(subscription.expires_at).toLocaleDateString('es-CL')}` : 'Sin período informado';
 
     const controls = report.by_control || [];
     const repositories = report.by_repository || [];
@@ -1493,7 +1493,8 @@
     const activePlan = subscription.catalog.find(plan => plan.id === subscription.plan_id);
     if (!activePlan) return;
     document.getElementById('activePlanName').textContent = activePlan.name;
-    document.getElementById('subscriptionPeriodText').textContent = 'Vigente desde ' + formatSubscriptionDate(subscription.started_at) + ' hasta ' + formatSubscriptionDate(subscription.expires_at);
+    const statusLabels = { active: 'Vigente', expired: 'Vencido', future: 'Aún no vigente' };
+    document.getElementById('subscriptionPeriodText').textContent = `${statusLabels[subscription.status] || 'Estado no disponible'} · Desde ${formatSubscriptionDate(subscription.started_at)} hasta ${formatSubscriptionDate(subscription.expires_at)}`;
     document.getElementById('activePlanFeatures').innerHTML = activePlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('');
     document.getElementById('billingModeBadge').textContent = 'DEMO · SIN COBRO';
     const changeStatus = document.getElementById('subscriptionChangeStatus');
@@ -1513,7 +1514,7 @@
     options.innerHTML = subscription.catalog.map(plan => {
       const active = plan.id === subscription.plan_id;
       const disabled = active || !subscription.can_change;
-      const stateLabel = active ? 'Plan activo' : subscription.can_change ? 'Disponible para cambio' : 'Disponible al finalizar el período';
+      const stateLabel = active ? `Plan registrado · ${statusLabels[subscription.status] || 'estado no disponible'}` : subscription.can_change ? 'Disponible para cambio' : 'Disponible al finalizar el período';
       return '<button type="button" class="plan-option ' + (active ? 'active' : '') + '" data-plan-id="' + escapeHTML(plan.id) + '" ' + (disabled ? 'disabled' : '') + '><b>' + escapeHTML(plan.name) + '</b><span>$' + Number(plan.price_clp).toLocaleString('es-CL') + ' CLP/mes</span><small>' + stateLabel + '</small></button>';
     }).join('');
     options.querySelectorAll('[data-plan-id]').forEach(button => button.addEventListener('click', () => prepareSubscriptionConfirmation(button.dataset.planId)));
@@ -2002,7 +2003,8 @@
       document.getElementById('financeCosts').textContent = data.operating_costs_clp === null ? 'No disponible' : `$${data.operating_costs_clp}`;
       document.getElementById('financeProfit').textContent = data.net_profit_clp === null ? 'No disponible' : `$${data.net_profit_clp}`;
       document.getElementById('financeNote').textContent = data.note;
-      document.getElementById('financeSubscriptionsBody').innerHTML = (data.subscriptions_by_plan || []).map(row => `<tr><td>${escapeHTML(row.plan_id)}</td><td>${row.active_subscriptions}</td><td>${escapeHTML(row.billing_status)}</td></tr>`).join('') || '<tr><td colspan="3">Sin suscripciones no facturables en el período.</td></tr>';
+      const stateLabels = { active: 'Vigente', expired: 'Vencido', future: 'Futuro' };
+      document.getElementById('financeSubscriptionsBody').innerHTML = (data.entitlement_summary || []).map(row => `<tr><td>${row.record_type === 'trial' ? 'Prueba' : 'Plan'}</td><td>${escapeHTML(row.plan_id === 'enterprise_trial' ? 'Enterprise Trial' : row.plan_id)}</td><td>${escapeHTML(stateLabels[row.status] || 'Desconocido')}</td><td>${Number(row.count)}</td><td>No facturable</td></tr>`).join('') || '<tr><td colspan="5">No hay registros para este filtro.</td></tr>';
       panel.hidden = false;
     } catch {
       panel.hidden = true;
