@@ -8,6 +8,7 @@ Un administrador de plataforma puede registrar expresamente una suscripción com
 
 - Los planes existentes y las pruebas conservan su clasificación; no se convierten automáticamente en comerciales.
 - No se infiere un precio contractual del catálogo de demostración. El administrador debe introducir el monto y la fecha acordados.
+- El período debe estar vigente al registrarse, usando la fecha UTC; el cargo previsto puede ser futuro. No se programa la activación anticipada ni se renueva automáticamente.
 - Un registro comercial debe referirse a un propietario existente y a un plan válido; requiere validación en el servidor y controles de concurrencia para evitar duplicados.
 - Solo `platform_admin` puede registrar, consultar o exportar los datos comerciales. Los cambios quedan en la auditoría administrativa.
 - Los importes pendientes, vencidos y cancelados no se presentan como pagos recibidos. El ingreso confirmado, los costos y la utilidad permanecen como no disponibles sin fuentes verificables.

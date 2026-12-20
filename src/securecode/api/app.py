@@ -2935,6 +2935,8 @@ def create_commercial_subscription(request: CommercialSubscriptionRequest,
                                    admin: User = Depends(require_platform_admin)):
     if request.ends_on == date.max or request.ends_on < request.starts_on or not request.starts_on <= request.next_due_on <= request.ends_on:
         raise HTTPException(status_code=422, detail='La fecha de cobro debe estar dentro del período de vigencia')
+    if not request.starts_on <= datetime.now(UTC).date() <= request.ends_on:
+        raise HTTPException(status_code=422, detail='El período comercial debe estar vigente hoy (UTC)')
     # Lock the owner row to serialize simultaneous commercial registrations.
     owner = session.query(User).filter(User.id == request.user_id).with_for_update().first()
     if not owner or not owner.active or owner.deleted_at or not is_organization_owner(owner.role):

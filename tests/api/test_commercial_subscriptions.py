@@ -29,6 +29,8 @@ def test_commercial_registration_and_finance(admin_client):
     assert client.get('/api/v1/admin/finance/export', headers=owner_headers).status_code == 403
     assert client.post('/api/v1/admin/commercial-subscriptions', headers=headers, json={**data, 'amount_clp': 0}).status_code == 422
     assert client.post('/api/v1/admin/commercial-subscriptions', headers=headers, json={**data, 'next_due_on': (today + timedelta(days=31)).isoformat()}).status_code == 422
+    future = (today + timedelta(days=1)).isoformat()
+    assert client.post('/api/v1/admin/commercial-subscriptions', headers=headers, json={**data, 'starts_on': future}).status_code == 422
     result = client.post('/api/v1/admin/commercial-subscriptions', headers=headers, json=data)
     assert result.status_code == 201, result.text
     assert client.post('/api/v1/admin/commercial-subscriptions', headers=headers, json=data).status_code == 409
