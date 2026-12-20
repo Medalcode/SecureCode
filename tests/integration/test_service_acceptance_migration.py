@@ -14,7 +14,7 @@ def test_service_acceptance_migration_upgrades_and_downgrades_on_sqlite(tmp_path
     engine = create_engine(url)
     tables = [
         table for name, table in Base.metadata.tables.items()
-        if name not in {"service_document_acceptances", "user_sessions"}
+        if name not in {"service_document_acceptances", "user_sessions", "evidence_backup_outbox"}
     ]
     Base.metadata.create_all(engine, tables=tables)
     with engine.begin() as connection:

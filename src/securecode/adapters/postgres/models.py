@@ -289,6 +289,32 @@ class EvidenceRecord(Base):
     # Relationship to evaluations
     evaluations: Mapped[list["EvaluationRecord"]] = relationship(back_populates="evidence")
 
+class EvidenceBackupOutbox(Base):
+    """Existing evidence outbox schema, preserved without activating workers."""
+    __tablename__ = 'evidence_backup_outbox'
+    __table_args__ = (
+        UniqueConstraint('evidence_id', name='uq_evidence_backup_outbox_evidence_id'),
+        Index('ix_evidence_backup_outbox_status_next_attempt', 'status', 'next_attempt_at'),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    evidence_id: Mapped[UUID] = mapped_column(ForeignKey('evidence_records.id', ondelete='CASCADE'), nullable=False)
+    evaluation_id: Mapped[UUID] = mapped_column(ForeignKey('evaluation_records.id', ondelete='CASCADE'), nullable=False)
+    control_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    evidence_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    bucket_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default='pending', server_default='pending')
+    attempts: Mapped[int] = mapped_column(nullable=False, default=0, server_default='0')
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+
+
 class EvaluationRecord(Base):
     __tablename__ = "evaluation_records"
     
