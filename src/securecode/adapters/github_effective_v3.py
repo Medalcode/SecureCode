@@ -134,7 +134,7 @@ def collect_effective_policy(client: GitHubArrayReader, owner: str, repo: str,
         checked_rulesets.add(key)
         if source_type == "Repository" and source.lower() == f"{owner}/{repo}".lower():
             details_path = f"{base}/rulesets/{rule_id}"
-        elif source_type == "Organization" and "/" not in source:
+        elif source_type == "Organization" and source.lower() == owner.lower():
             details_path = f"/orgs/{quote(source, safe='')}/rulesets/{rule_id}"
         else:
             bypass = None

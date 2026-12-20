@@ -29,7 +29,7 @@ def test_console_shell_remains_available_at_app_route():
     assert 'href="/" class="brand-badge"' in response.text
     assert 'aria-label="Ir a la página de inicio de SecureCode"' in response.text
     assert "/static/css/app.css?v=20261207-detailed-reports" in response.text
-    assert "/static/js/app.js?v=20261210-webpay-sandbox" in response.text
+    assert "/static/js/app.js?v=20261219-gh002-v3" in response.text
     assert "Enterprise Trial" in response.text
     assert "enterpriseTrialActivateForm" in response.text
     assert "SecureCode" in response.text
@@ -127,8 +127,8 @@ def test_api_source_has_no_known_mojibake_markers():
 def test_console_shell_has_no_inline_scripts_and_uses_theme_bootstrap():
     html = Path("src/securecode/static/index.html").read_text(encoding="utf-8")
     assert '<script src="/static/js/theme-init.js"></script>' in html
-    assert '<script src="/static/js/app.js?v=20261210-webpay-sandbox"></script>' in html
-    assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261207-detailed-reports"></script>', "")
+    assert '<script src="/static/js/app.js?v=20261219-gh002-v3"></script>' in html
+    assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261219-gh002-v3"></script>', "")
     assert Path("src/securecode/static/js/theme-init.js").exists()
 
 
@@ -246,3 +246,14 @@ def test_rules_catalog_endpoint():
 def test_system_overview_endpoint():
     response = client.get("/api/v1/system/overview")
     assert response.status_code == 401
+
+
+def test_console_routes_gh002_to_effective_v3_without_legacy_fallback():
+    script = Path("src/securecode/static/js/app.js").read_text(encoding="utf-8")
+    execution = script.split("async function executeEvaluation(", 1)[1].split("function renderEvaluationResult(", 1)[0]
+    assert ("const endpoint = controlId === 'GH-002'\n"
+            "      ? '/api/v2/evaluations/gh-002'\n"
+            "      : `/api/v1/evaluations/${controlId.toLowerCase()}`;") in execution
+    assert execution.count("authFetch(") == 1
+    assert "PR y revisión obligatorios (v3)" in script
+    assert "/api/v2/evaluations/gh-002" in client.get("/openapi.json").json()["paths"]
