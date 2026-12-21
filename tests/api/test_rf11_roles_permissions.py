@@ -7,13 +7,17 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-at-least-32-bytes-long"
-
 from securecode.adapters.postgres.models import Base, EvaluationRecord, EvidenceRecord, OrganizationMembership, User
 from securecode.api.app import app
 from securecode.api.dependencies import get_db_session
 from securecode.api.security import hash_password
-from tests.conftest import issue_access_token
+from tests.conftest import generated_password, issue_access_token
+
+PLATFORM_PASSWORD = generated_password('Platform')
+OWNER_PASSWORD = generated_password('Owner')
+VIEWER_PASSWORD = generated_password('Viewer')
+ADMIN_PASSWORD = generated_password('Admin')
+ANALYST_PASSWORD = generated_password('Analyst')
 
 
 def _login(client, username, password):
@@ -23,12 +27,11 @@ def _login(client, username, password):
 
 
 def _setup(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine)
     session = Session()
-    platform = User(id=uuid4(), username="platform@example.com", password_hash=hash_password("PlatformPassword#2026"), active=True, role="platform_admin", created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
+    platform = User(id=uuid4(), username="platform@example.com", password_hash=hash_password(PLATFORM_PASSWORD), active=True, role="platform_admin", created_at=datetime.now(UTC), updated_at=datetime.now(UTC))
     session.add(platform)
     session.commit()
     app.dependency_overrides[get_db_session] = lambda: session
@@ -39,7 +42,7 @@ def _setup(monkeypatch):
 def _register_owner(client, org, username):
     r = client.post("/api/v1/auth/register", json={
         "organization_name": org, "username": username,
-        "password": "OwnerPassword#2026", "password_confirmation": "OwnerPassword#2026",
+        "password": OWNER_PASSWORD, "password_confirmation": OWNER_PASSWORD,
         "accepted_document_package_id": "SECURECODE-ONBOARDING", "accepted_document_package_version": "2026-11-28.1", "accepted_document_package_sha256": "cec7f0659166d7c3a573296ac03ab8101a1e7f8e9660ed13877b12228cfa9c58", "acceptance_confirmed": True,
     })
     assert r.status_code == 201, r.text
@@ -51,13 +54,13 @@ def test_viewer_is_read_only_and_scoped_to_org(monkeypatch):
     try:
         _register_owner(client, "Acme", "owner@acme.test")
         _register_owner(client, "Beta", "owner@beta.test")
-        owner_a = _login(client, "owner@acme.test", "OwnerPassword#2026")
+        owner_a = _login(client, "owner@acme.test", OWNER_PASSWORD)
 
-        created = client.post("/api/v1/organization/members", headers=owner_a, json={"username": "viewer@acme.test", "password": "ViewerPassword#2026", "role": "viewer"})
+        created = client.post("/api/v1/organization/members", headers=owner_a, json={"username": "viewer@acme.test", "password": VIEWER_PASSWORD, "role": "viewer"})
         assert created.status_code == 201, created.text
         assert created.json()["role"] == "viewer"
 
-        viewer = _login(client, "viewer@acme.test", "ViewerPassword#2026")
+        viewer = _login(client, "viewer@acme.test", VIEWER_PASSWORD)
         assert client.get("/api/v1/organization/members", headers=viewer).status_code == 403
         assert client.get("/api/v1/organization/repository-authorizations", headers=viewer).status_code == 403
         assert client.get("/api/v1/evaluations/history", headers=viewer).status_code == 200
@@ -67,7 +70,7 @@ def test_viewer_is_read_only_and_scoped_to_org(monkeypatch):
         assert client.get("/api/v1/subscription/history", headers=viewer).status_code == 403
         assert client.get("/api/v1/enterprise-trial", headers=viewer).status_code == 403
         assert client.patch("/api/v1/settings", headers=viewer, json={"theme": "dark"}).status_code == 403
-        assert client.post("/api/v1/organization/members", headers=viewer, json={"username": "x@acme.test", "password": "AnalystPassword#2026", "role": "analyst"}).status_code == 403
+        assert client.post("/api/v1/organization/members", headers=viewer, json={"username": "x@acme.test", "password": ANALYST_PASSWORD, "role": "analyst"}).status_code == 403
         assert client.post("/api/v1/organization/repository-authorizations", headers=viewer, json={"user_id": created.json()["id"], "repository": "acme/repo"}).status_code == 403
         assert client.patch("/api/v1/finops", headers=viewer, json={"budget_clp": 100, "alert_threshold_pct": 80, "alert_enabled": True}).status_code == 403
         assert client.patch("/api/v1/subscription", headers=viewer, json={"plan_id": "pro", "confirmation": True}).status_code == 403
@@ -95,15 +98,15 @@ def test_org_admin_can_manage_members_but_not_subscription_or_platform(monkeypat
     client, session, _ = _setup(monkeypatch)
     try:
         _register_owner(client, "Acme", "owner@acme.test")
-        owner_a = _login(client, "owner@acme.test", "OwnerPassword#2026")
-        created = client.post("/api/v1/organization/members", headers=owner_a, json={"username": "admin@acme.test", "password": "AdminPassword#2026", "role": "organization_admin"})
+        owner_a = _login(client, "owner@acme.test", OWNER_PASSWORD)
+        created = client.post("/api/v1/organization/members", headers=owner_a, json={"username": "admin@acme.test", "password": ADMIN_PASSWORD, "role": "organization_admin"})
         assert created.status_code == 201, created.text
         assert created.json()["role"] == "organization_admin"
 
-        org_admin = _login(client, "admin@acme.test", "AdminPassword#2026")
+        org_admin = _login(client, "admin@acme.test", ADMIN_PASSWORD)
         assert client.post('/api/v1/organization/repository-authorizations', headers=org_admin, json={
             'user_id': created.json()['id'], 'repository': 'acme/self'}).status_code == 403
-        analyst = client.post("/api/v1/organization/members", headers=org_admin, json={"username": "analyst@acme.test", "password": "AnalystPassword#2026", "role": "analyst"})
+        analyst = client.post("/api/v1/organization/members", headers=org_admin, json={"username": "analyst@acme.test", "password": ANALYST_PASSWORD, "role": "analyst"})
         assert analyst.status_code == 201
         authz = client.post("/api/v1/organization/repository-authorizations", headers=org_admin, json={"user_id": analyst.json()["id"], "repository": "acme/repo"})
         assert authz.status_code == 201
@@ -113,14 +116,14 @@ def test_org_admin_can_manage_members_but_not_subscription_or_platform(monkeypat
         assert client.patch("/api/v1/subscription", headers=org_admin, json={"plan_id": "pro", "confirmation": True}).status_code == 403
         assert client.post("/api/v1/enterprise-trial", headers=org_admin, json={"confirmation": True}).status_code == 403
         assert client.get("/api/v1/admin/users", headers=org_admin).status_code == 403
-        bad = client.post("/api/v1/organization/members", headers=org_admin, json={"username": "x@acme.test", "password": "AnalystPassword#2026", "role": "platform_admin"})
+        bad = client.post("/api/v1/organization/members", headers=org_admin, json={"username": "x@acme.test", "password": ANALYST_PASSWORD, "role": "platform_admin"})
         assert bad.status_code in (403, 422)
         # org admin cannot modify owner
         owner_row = [m for m in client.get('/api/v1/organization/members', headers=owner_a).json() if m['role']=='organization_owner'][0]
         r = client.patch(f"/api/v1/organization/members/{owner_row['id']}", headers=org_admin, json={"active": False})
         assert r.status_code == 403
         # cannot create another org admin (owner-only)
-        r2 = client.post('/api/v1/organization/members', headers=org_admin, json={"username":"admin2@acme.test","password":"AdminPassword#2026","role":"organization_admin"})
+        r2 = client.post('/api/v1/organization/members', headers=org_admin, json={"username":"admin2@acme.test","password":ADMIN_PASSWORD,"role":"organization_admin"})
         assert r2.status_code == 403
     finally:
         app.dependency_overrides.clear()
@@ -131,11 +134,11 @@ def test_viewer_cannot_execute_evaluations_and_cross_org_denied(monkeypatch):
     try:
         _register_owner(client, "Acme", "owner@acme.test")
         _register_owner(client, "Beta", "owner@beta.test")
-        owner_a = _login(client, "owner@acme.test", "OwnerPassword#2026")
-        owner_b = _login(client, "owner@beta.test", "OwnerPassword#2026")
-        created = client.post("/api/v1/organization/members", headers=owner_a, json={"username":"viewer@acme.test","password":"ViewerPassword#2026","role":"viewer"})
+        owner_a = _login(client, "owner@acme.test", OWNER_PASSWORD)
+        owner_b = _login(client, "owner@beta.test", OWNER_PASSWORD)
+        created = client.post("/api/v1/organization/members", headers=owner_a, json={"username":"viewer@acme.test","password":VIEWER_PASSWORD,"role":"viewer"})
         assert created.status_code == 201
-        viewer = _login(client, "viewer@acme.test", "ViewerPassword#2026")
+        viewer = _login(client, "viewer@acme.test", VIEWER_PASSWORD)
         # cannot execute evaluations
         for path in ('/api/v1/evaluations/gh-001', '/api/v1/evaluations/gh-002', '/api/v2/evaluations/gh-002', '/api/v1/evaluations/gh-003'):
             r = client.post(path, headers=viewer, json={"owner":"acme","repository":"repo","branch":"main"})
@@ -155,20 +158,20 @@ def test_viewer_can_be_created_when_analyst_seats_are_full(monkeypatch):
     client, session, _ = _setup(monkeypatch)
     try:
         _register_owner(client, 'Acme', 'owner@acme.test')
-        headers = _login(client, 'owner@acme.test', 'OwnerPassword#2026')
+        headers = _login(client, 'owner@acme.test', OWNER_PASSWORD)
         analyst_ids = []
         for i in range(3):
             response = client.post('/api/v1/organization/members', headers=headers, json={
-                'username': f'analyst{i}@acme.test', 'password': 'AnalystPassword#2026', 'role': 'analyst'})
+                'username': f'analyst{i}@acme.test', 'password': ANALYST_PASSWORD, 'role': 'analyst'})
             assert response.status_code == 201
             analyst_ids.append(response.json()['id'])
         viewer = client.post('/api/v1/organization/members', headers=headers, json={
-            'username': 'reader@acme.test', 'password': 'ViewerPassword#2026', 'role': 'viewer'})
+            'username': 'reader@acme.test', 'password': VIEWER_PASSWORD, 'role': 'viewer'})
         assert viewer.status_code == 201
         assert client.get('/api/v1/organization/analyst-entitlements', headers=headers).json()['active_analysts'] == 3
         assert client.patch(f'/api/v1/organization/members/{analyst_ids[0]}', headers=headers, json={'active': False}).status_code == 200
         replacement = client.post('/api/v1/organization/members', headers=headers, json={
-            'username': 'replacement@acme.test', 'password': 'AnalystPassword#2026', 'role': 'analyst'})
+            'username': 'replacement@acme.test', 'password': ANALYST_PASSWORD, 'role': 'analyst'})
         assert replacement.status_code == 201
         assert client.patch(f'/api/v1/organization/members/{analyst_ids[0]}', headers=headers, json={'active': True}).status_code == 409
     finally:

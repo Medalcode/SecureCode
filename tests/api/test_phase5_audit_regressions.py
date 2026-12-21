@@ -1,6 +1,7 @@
 import os
+import secrets
 
-os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-at-least-32-bytes-long"
+os.environ.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
 
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -20,6 +21,11 @@ from securecode.adapters.postgres.models import (
 from securecode.api.app import _stored_evidence_hash, app
 from securecode.api.dependencies import get_db_session
 from securecode.models.gh001 import GH001Evidence
+PWD_VIEWER_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+
+PWD_ANALYSTPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_OWNERPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+
 
 
 def _headers(client: TestClient, username: str, password: str) -> dict[str, str]:
@@ -32,8 +38,8 @@ def _register(client: TestClient, organization: str, username: str) -> None:
     response = client.post("/api/v1/auth/register", json={
         "organization_name": organization,
         "username": username,
-        "password": "OwnerPassword#2026",
-        "password_confirmation": "OwnerPassword#2026",
+        "password": PWD_OWNERPASSWORD_2026,
+        "password_confirmation": PWD_OWNERPASSWORD_2026,
         "accepted_document_package_id": "SECURECODE-ONBOARDING",
         "accepted_document_package_version": "2026-11-28.1",
         "accepted_document_package_sha256": "cec7f0659166d7c3a573296ac03ab8101a1e7f8e9660ed13877b12228cfa9c58",
@@ -43,7 +49,7 @@ def _register(client: TestClient, organization: str, username: str) -> None:
 
 
 def test_phase5_full_two_organization_flow(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
+    monkeypatch.setenv("JWT_SECRET_KEY", secrets.token_urlsafe(48))
     monkeypatch.setattr(
         "securecode.adapters.github.get_gh001_evidence",
         lambda *args, **kwargs: GH001Evidence(required_review_approvals=2, dismiss_stale_reviews=True),
@@ -69,18 +75,18 @@ def test_phase5_full_two_organization_flow(monkeypatch):
         client = TestClient(app)
         _register(client, "Audit Alpha", "owner@alpha.test")
         _register(client, "Audit Beta", "owner@beta.test")
-        owner_a = _headers(client, "owner@alpha.test", "OwnerPassword#2026")
-        owner_b = _headers(client, "owner@beta.test", "OwnerPassword#2026")
+        owner_a = _headers(client, "owner@alpha.test", PWD_OWNERPASSWORD_2026)
+        owner_b = _headers(client, "owner@beta.test", PWD_OWNERPASSWORD_2026)
 
         analyst_a = client.post("/api/v1/organization/members", headers=owner_a, json={
-            "username": "analyst@alpha.test", "password": "AnalystPassword#2026",
+            "username": "analyst@alpha.test", "password": PWD_ANALYSTPASSWORD_2026,
         })
         analyst_b = client.post("/api/v1/organization/members", headers=owner_b, json={
-            "username": "analyst@beta.test", "password": "AnalystPassword#2026",
+            "username": "analyst@beta.test", "password": PWD_ANALYSTPASSWORD_2026,
         })
         assert analyst_a.status_code == analyst_b.status_code == 201
-        analyst_a_headers = _headers(client, "analyst@alpha.test", "AnalystPassword#2026")
-        analyst_b_headers = _headers(client, "analyst@beta.test", "AnalystPassword#2026")
+        analyst_a_headers = _headers(client, "analyst@alpha.test", PWD_ANALYSTPASSWORD_2026)
+        analyst_b_headers = _headers(client, "analyst@beta.test", PWD_ANALYSTPASSWORD_2026)
 
         for owner_headers, analyst_id, repository in (
             (owner_a, analyst_a.json()["id"], "alpha/app"),
@@ -144,9 +150,9 @@ def test_phase5_full_two_organization_flow(monkeypatch):
         assert client.get(f"/api/v1/evaluations/{evaluation_id}/report.pdf", headers=owner_b).status_code in (403, 404)
 
         viewer = client.post('/api/v1/organization/members', headers=owner_a, json={
-            'username': 'viewer@alpha.test', 'password': 'ViewerPassword#2026', 'role': 'viewer'})
+            'username': 'viewer@alpha.test', 'password': PWD_VIEWER_2026, 'role': 'viewer'})
         assert viewer.status_code == 201
-        viewer_headers = _headers(client, 'viewer@alpha.test', 'ViewerPassword#2026')
+        viewer_headers = _headers(client, 'viewer@alpha.test', PWD_VIEWER_2026)
         assert client.get(f'/api/v1/evaluations/{evaluation_id}', headers=viewer_headers).status_code == 200
         assert client.get(f'/api/v1/evaluations/{evaluation_id}/report.pdf', headers=viewer_headers).content.startswith(b'%PDF')
         foreign_id = ids['beta-GH-001']
@@ -168,7 +174,7 @@ def test_phase5_full_two_organization_flow(monkeypatch):
 
 
 def test_ambiguous_organization_membership_fails_closed(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
+    monkeypatch.setenv("JWT_SECRET_KEY", secrets.token_urlsafe(48))
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     membership_table = OrganizationMembership.__table__
     single_membership_constraints = [
@@ -190,7 +196,7 @@ def test_ambiguous_organization_membership_fails_closed(monkeypatch):
         client = TestClient(app)
         _register(client, "Audit Alpha", "owner@alpha.test")
         _register(client, "Audit Beta", "owner@beta.test")
-        owner_a = _headers(client, "owner@alpha.test", "OwnerPassword#2026")
+        owner_a = _headers(client, "owner@alpha.test", PWD_OWNERPASSWORD_2026)
         alpha = session.query(Organization).filter(Organization.name == "Audit Alpha").one()
         beta = session.query(Organization).filter(Organization.name == "Audit Beta").one()
         owner = session.query(User).filter(User.username == "owner@alpha.test").one()

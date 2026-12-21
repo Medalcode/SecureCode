@@ -1,4 +1,5 @@
 import os
+import secrets
 import pytest
 from datetime import timedelta
 import time
@@ -12,7 +13,7 @@ from securecode.api.security import (
 )
 from argon2.exceptions import VerifyMismatchError
 
-os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-at-least-32-bytes-long"
+os.environ.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ["JWT_ALGORITHM"] = "HS256"
 
 def test_password_hashing():

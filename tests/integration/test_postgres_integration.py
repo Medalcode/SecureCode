@@ -1,4 +1,5 @@
 import os
+import secrets
 import pytest
 from uuid import uuid4
 from datetime import datetime, timezone
@@ -183,7 +184,7 @@ from tests.conftest import issue_access_token
 
 def test_api_postgres_integration(engine, session, monkeypatch):
     # Ensure JWT secrets exist for this test
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
+    monkeypatch.setenv("JWT_SECRET_KEY", secrets.token_urlsafe(48))
     monkeypatch.setenv("JWT_ALGORITHM", "HS256")
 
     # Setup valid test user

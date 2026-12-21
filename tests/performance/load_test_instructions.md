@@ -27,7 +27,7 @@ set DATABASE_URL=postgresql+psycopg2://<POSTGRES_USER>:<POSTGRES_PASSWORD>@local
 set SECURECODE_GITHUB_TEST_MODE=1
 set SECURECODE_GITHUB_TEST_BASE_URL=http://127.0.0.1:8001
 set PYTHONPATH=src
-set JWT_SECRET_KEY=test-secret-key-that-is-at-least-32-bytes-long
+set JWT_SECRET_KEY=<generated-at-runtime>
 
 python scripts\run_perf_api.py
 ```

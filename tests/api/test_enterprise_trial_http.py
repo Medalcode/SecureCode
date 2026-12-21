@@ -1,3 +1,4 @@
+import secrets
 """HTTP contract tests for the non-billable Enterprise Trial lifecycle."""
 
 from datetime import UTC, datetime
@@ -19,15 +20,19 @@ from securecode.engine.evaluator import EvaluationStatus
 from securecode.models.gh001 import GH001Evidence
 from securecode.ports.evaluation_repository import PersistedEvaluation
 
+PWD_ANALYSTPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_TRIALPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+
+
 
 @pytest.fixture
 def trial_client(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
+    monkeypatch.setenv("JWT_SECRET_KEY", secrets.token_urlsafe(48))
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
     user = User(
-        id=uuid4(), username="trial.owner@example.com", password_hash=hash_password("TrialPassword#2026"),
+        id=uuid4(), username="trial.owner@example.com", password_hash=hash_password(PWD_TRIALPASSWORD_2026),
         active=True, role="organization_owner", created_at=datetime.now(UTC),
     )
     organization = Organization(id=uuid4(), name="Trial Example", created_at=datetime.now(UTC))
@@ -122,11 +127,11 @@ def test_enterprise_trial_allows_only_one_active_analyst(trial_client):
     }
 
     first = client.post("/api/v1/organization/members", headers=headers, json={
-        "username": "first.analyst@trial.test", "password": "AnalystPassword#2026",
+        "username": "first.analyst@trial.test", "password": PWD_ANALYSTPASSWORD_2026,
     })
     assert first.status_code == 201
     second = client.post("/api/v1/organization/members", headers=headers, json={
-        "username": "second.analyst@trial.test", "password": "AnalystPassword#2026",
+        "username": "second.analyst@trial.test", "password": PWD_ANALYSTPASSWORD_2026,
     })
     assert second.status_code == 409
     assert "1/1" in second.json()["detail"]

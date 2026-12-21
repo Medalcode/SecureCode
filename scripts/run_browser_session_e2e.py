@@ -1,4 +1,5 @@
 import os
+import secrets
 import socket
 import tempfile
 import threading
@@ -8,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 os.environ["APP_ENV"] = "test"
-os.environ["JWT_SECRET_KEY"] = "browser-e2e-secret-key-with-at-least-32-bytes"
+os.environ["JWT_SECRET_KEY"] = secrets.token_urlsafe(48)
 os.environ["JWT_ALGORITHM"] = "HS256"
 os.environ["JWT_ACCESS_TOKEN_EXPIRE_MINUTES"] = "60"
 _E2E_DIR = Path(tempfile.mkdtemp(prefix="securecode-browser-e2e-"))
@@ -24,7 +25,7 @@ from securecode.api.app import app
 from securecode.api.security import hash_password
 
 _USERNAME = "browser.e2e@example.com"
-_PASSWORD = "BrowserE2E#2026"
+_PASSWORD = secrets.token_urlsafe(16) + 'Aa1!'
 
 
 def _seed_user() -> None:

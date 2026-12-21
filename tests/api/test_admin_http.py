@@ -1,3 +1,4 @@
+import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -12,16 +13,24 @@ from securecode.api.app import app
 from securecode.api.dependencies import get_db_session
 from securecode.api.security import hash_password
 from tests.conftest import issue_access_token
+PWD_STRONG_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+
+PWD_ADMINPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_ANALYSTPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_AUDITORPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_LEGACYAUDITORPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_OWNERPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+
 
 
 @pytest.fixture
 def admin_client(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
+    monkeypatch.setenv("JWT_SECRET_KEY", secrets.token_urlsafe(48))
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
     admin = User(
-        id=uuid4(), username="admin@example.com", password_hash=hash_password("AdminPassword#2026"),
+        id=uuid4(), username="admin@example.com", password_hash=hash_password(PWD_ADMINPASSWORD_2026),
         active=True, role="platform_admin", created_at=datetime.now(UTC),
     )
     session.add(admin)
@@ -39,7 +48,7 @@ def test_admin_user_crud_runs_through_http_contract(admin_client):
     client, headers = admin_client
     create = client.post("/api/v1/admin/users", headers=headers, json={
         "username": "auditor.http@example.com",
-        "password": "AuditorPassword#2026",
+        "password": PWD_AUDITORPASSWORD_2026,
         "role": "platform_admin",
     })
     assert create.status_code == 201
@@ -54,7 +63,7 @@ def test_admin_user_crud_runs_through_http_contract(admin_client):
     assert updated.json()["active"] is False
 
     duplicate = client.post("/api/v1/admin/users", headers=headers, json={
-        "username": "auditor.http@example.com", "password": "AuditorPassword#2026", "role": "platform_admin",
+        "username": "auditor.http@example.com", "password": PWD_AUDITORPASSWORD_2026, "role": "platform_admin",
     })
     assert duplicate.status_code == 409
 
@@ -70,7 +79,7 @@ def test_admin_listing_normalizes_legacy_roles_without_failing(admin_client):
     legacy_auditor = User(
         id=uuid4(),
         username="legacy.auditor@example.com",
-        password_hash=hash_password("LegacyAuditorPassword#2026"),
+        password_hash=hash_password(PWD_LEGACYAUDITORPASSWORD_2026),
         active=True,
         role="auditor",
         created_at=datetime.now(UTC),
@@ -138,20 +147,20 @@ def test_admin_finance_requires_platform_admin(admin_client):
     client, _ = admin_client
     registration = client.post("/api/v1/auth/register", json={
         "organization_name": "Finance RBAC", "username": "owner.finance@example.com",
-        "password": "OwnerPassword#2026", "password_confirmation": "OwnerPassword#2026",
+        "password": PWD_OWNERPASSWORD_2026, "password_confirmation": PWD_OWNERPASSWORD_2026,
         "accepted_document_package_id": "SECURECODE-ONBOARDING",
         "accepted_document_package_version": "2026-11-28.1",
         "accepted_document_package_sha256": "cec7f0659166d7c3a573296ac03ab8101a1e7f8e9660ed13877b12228cfa9c58",
         "acceptance_confirmed": True,
     })
     assert registration.status_code == 201
-    login = client.post("/api/v1/auth/token", data={"username": "owner.finance@example.com", "password": "OwnerPassword#2026"})
+    login = client.post("/api/v1/auth/token", data={"username": "owner.finance@example.com", "password": PWD_OWNERPASSWORD_2026})
     assert client.get("/api/v1/admin/finance", headers={"Authorization": f"Bearer {login.json()['access_token']}"}).status_code == 403
 
 
 def test_archived_account_is_recoverable_but_not_automatically_active(admin_client):
     client, headers = admin_client
-    created = client.post('/api/v1/admin/users', headers=headers, json={'username': 'archive@example.com', 'password': 'StrongPassword#2026', 'role': 'platform_admin'})
+    created = client.post('/api/v1/admin/users', headers=headers, json={'username': 'archive@example.com', 'password': PWD_STRONG_2026, 'role': 'platform_admin'})
     user_id = created.json()['id']
     session = app.dependency_overrides[get_db_session]()
     archived_headers = {'Authorization': f'Bearer {issue_access_token(session, UUID(user_id))}'}
@@ -178,7 +187,7 @@ def test_platform_admin_cannot_provision_customer_users_through_internal_crud(ad
     client, admin_headers = admin_client
     created = client.post("/api/v1/admin/users", headers=admin_headers, json={
         "username": "customer.contract@example.com",
-        "password": "AuditorPassword#2026",
+        "password": PWD_AUDITORPASSWORD_2026,
         "role": "analyst",
     })
     assert created.status_code == 422
@@ -189,8 +198,8 @@ def test_organization_owner_controls_customer_finops_subscription_and_repository
     registration = client.post("/api/v1/auth/register", json={
         "organization_name": "Contract Example",
         "username": "owner.contract@example.com",
-        "password": "OwnerPassword#2026",
-        "password_confirmation": "OwnerPassword#2026",
+        "password": PWD_OWNERPASSWORD_2026,
+        "password_confirmation": PWD_OWNERPASSWORD_2026,
         "accepted_document_package_id": "SECURECODE-ONBOARDING",
         "accepted_document_package_version": "2026-11-28.1",
         "accepted_document_package_sha256": "cec7f0659166d7c3a573296ac03ab8101a1e7f8e9660ed13877b12228cfa9c58",
@@ -198,7 +207,7 @@ def test_organization_owner_controls_customer_finops_subscription_and_repository
     })
     assert registration.status_code == 201
     login = client.post("/api/v1/auth/token", data={
-        "username": "owner.contract@example.com", "password": "OwnerPassword#2026",
+        "username": "owner.contract@example.com", "password": PWD_OWNERPASSWORD_2026,
     })
     assert login.status_code == 200
     owner_headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
@@ -206,7 +215,7 @@ def test_organization_owner_controls_customer_finops_subscription_and_repository
     assert client.post(f'/api/v1/admin/users/{admin_id}/archive', headers=owner_headers).status_code == 403
     assert client.post(f'/api/v1/admin/users/{admin_id}/unarchive', headers=owner_headers).status_code == 403
     analyst = client.post("/api/v1/organization/members", headers=owner_headers, json={
-        "username": "analyst.contract@example.com", "password": "AnalystPassword#2026",
+        "username": "analyst.contract@example.com", "password": PWD_ANALYSTPASSWORD_2026,
     })
     assert analyst.status_code == 201
     analyst_id = analyst.json()["id"]

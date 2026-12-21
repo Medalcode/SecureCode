@@ -1,4 +1,5 @@
 import os
+import secrets
 import pytest
 from unittest.mock import MagicMock
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ from securecode.adapters.postgres.models import User
 from securecode.api.security import hash_password
 from tests.conftest import issue_access_token
 
-os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-at-least-32-bytes-long"
+os.environ.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ["JWT_ALGORITHM"] = "HS256"
 
 mock_sessions = []

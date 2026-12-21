@@ -1,4 +1,5 @@
 import os
+import secrets
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -15,7 +16,7 @@ from securecode.models.gh003 import GH003Evidence
 from securecode.ports.evaluation_repository import PersistedEvaluation
 from tests.conftest import issue_access_token
 
-os.environ["JWT_SECRET_KEY"] = "test-secret-key-that-is-at-least-32-bytes-long"
+os.environ.setdefault("JWT_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ["JWT_ALGORITHM"] = "HS256"
 
 from securecode.api.security import hash_password
@@ -86,9 +87,13 @@ def setup_mock_session():
     app.dependency_overrides.clear()
 
 client = TestClient(app)
+auth_headers = {}
 
-valid_token = issue_access_token(mock_session(), mock_user_id)
-auth_headers = {"Authorization": f"Bearer {valid_token}"}
+@pytest.fixture(autouse=True)
+def _auth_headers():
+    global auth_headers
+    token = issue_access_token(mock_session(), mock_user_id)
+    auth_headers = {"Authorization": f"Bearer {token}"}
 
 def mock_persisted_evaluation(status: EvaluationStatus, evidence: GH001Evidence):
     return PersistedEvaluation(

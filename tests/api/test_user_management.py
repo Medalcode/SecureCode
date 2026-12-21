@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -13,6 +14,7 @@ from securecode.api.app import (
 )
 from securecode.api.security import verify_password
 from securecode.adapters.postgres.models import UserAuditEvent
+PWD_TEMP_2026 = secrets.token_urlsafe(16) + 'Aa1!'
 
 
 class UserStub:
@@ -80,7 +82,7 @@ class SessionStub:
 def test_platform_admin_can_create_a_normalized_platform_user_with_hashed_password():
     session = SessionStub()
     created = create_user(
-        UserCreateRequest(username="  Operator.Nuevo@Example.com ", password="PasswordTemporal#2026", role="platform_admin"),
+        UserCreateRequest(username="  Operator.Nuevo@Example.com ", password=PWD_TEMP_2026, role="platform_admin"),
         session,
         UserStub(role="platform_admin"),
     )
@@ -88,8 +90,8 @@ def test_platform_admin_can_create_a_normalized_platform_user_with_hashed_passwo
     stored_user = session.added[0]
     assert created["username"] == "operator.nuevo@example.com"
     assert created["role"] == "platform_admin"
-    assert stored_user.password_hash != "PasswordTemporal#2026"
-    assert verify_password("PasswordTemporal#2026", stored_user.password_hash)
+    assert stored_user.password_hash != PWD_TEMP_2026
+    assert verify_password(PWD_TEMP_2026, stored_user.password_hash)
     assert isinstance(session.added[1], UserAuditEvent)
     assert session.added[1].action == "account_created"
     assert "password" not in session.added[1].details
@@ -101,7 +103,7 @@ def test_duplicate_username_is_rejected():
 
     with pytest.raises(HTTPException) as exc_info:
         create_user(
-            UserCreateRequest(username="operator@example.com", password="PasswordTemporal#2026"),
+            UserCreateRequest(username="operator@example.com", password=PWD_TEMP_2026),
             session,
             UserStub(role="platform_admin"),
         )

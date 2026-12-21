@@ -2,6 +2,7 @@
 
 import importlib
 import re
+import secrets
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -15,6 +16,17 @@ from securecode.api.dependencies import get_db_session
 from securecode.api.security import hash_password
 from securecode.api.service_documents import current_onboarding_package
 from tests.conftest import issue_access_token
+
+PWD_ADMINPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_ANOTHERPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_ATTACKERPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_OLDPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_OTHERPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_OWNERPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_RENEWEDPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_STRONGPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_ADMIN_RESET_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+
 
 
 def _client(monkeypatch):
@@ -45,7 +57,7 @@ def test_registration_requires_email_confirmation_before_login(monkeypatch):
     package = current_onboarding_package()
     response = client.post("/api/v1/auth/register", json={
         "organization_name": "Correo QA", "username": "owner@correo.test",
-        "password": "OwnerPassword#2026", "password_confirmation": "OwnerPassword#2026",
+        "password": PWD_OWNERPASSWORD_2026, "password_confirmation": PWD_OWNERPASSWORD_2026,
         "accepted_document_package_id": package.package_id,
         "accepted_document_package_version": package.version,
         "accepted_document_package_sha256": package.sha256,
@@ -55,7 +67,7 @@ def test_registration_requires_email_confirmation_before_login(monkeypatch):
     assert response.json()["verification_required"] is True
     assert response.json()["active"] is False
     assert len(sent) == 1
-    assert client.post("/api/v1/auth/token", data={"username": "owner@correo.test", "password": "OwnerPassword#2026"}).status_code == 401
+    assert client.post("/api/v1/auth/token", data={"username": "owner@correo.test", "password": PWD_OWNERPASSWORD_2026}).status_code == 401
 
     resent = client.post("/api/v1/auth/email-verification/resend", json={"username": "owner@correo.test"})
     assert resent.status_code == 202
@@ -66,7 +78,7 @@ def test_registration_requires_email_confirmation_before_login(monkeypatch):
 
     verified = client.post("/api/v1/auth/email-verification/confirm", json={"token": _token(sent[1], "verify_email")})
     assert verified.status_code == 200
-    assert client.post("/api/v1/auth/token", data={"username": "owner@correo.test", "password": "OwnerPassword#2026"}).status_code == 200
+    assert client.post("/api/v1/auth/token", data={"username": "owner@correo.test", "password": PWD_OWNERPASSWORD_2026}).status_code == 200
     assert session.query(User).filter_by(username="owner@correo.test").one().email_verified_at is not None
 
 
@@ -75,7 +87,7 @@ def test_registration_and_recovery_reject_malformed_email_addresses(monkeypatch)
     package = current_onboarding_package()
     invalid_registration = client.post("/api/v1/auth/register", json={
         "organization_name": "Correo QA", "username": "esto-no-es-correo",
-        "password": "OwnerPassword#2026", "password_confirmation": "OwnerPassword#2026",
+        "password": PWD_OWNERPASSWORD_2026, "password_confirmation": PWD_OWNERPASSWORD_2026,
         "accepted_document_package_id": package.package_id,
         "accepted_document_package_version": package.version,
         "accepted_document_package_sha256": package.sha256,
@@ -89,7 +101,7 @@ def test_registration_and_recovery_reject_malformed_email_addresses(monkeypatch)
 def test_password_recovery_uses_single_use_link_without_enumerating_accounts(monkeypatch):
     client, session, sent = _client(monkeypatch)
     user = User(
-        id=uuid4(), username="recover@correo.test", password_hash=hash_password("OldPassword#2026"),
+        id=uuid4(), username="recover@correo.test", password_hash=hash_password(PWD_OLDPASSWORD_2026),
         active=True, role="analyst", email_verified_at=datetime.now(UTC),
     )
     session.add(user)
@@ -100,36 +112,36 @@ def test_password_recovery_uses_single_use_link_without_enumerating_accounts(mon
     assert len(sent) == 1
     token = _token(sent[0], "reset_password")
     changed = client.post("/api/v1/auth/password-recovery/confirm", json={
-        "token": token, "password": "RenewedPassword#2026", "password_confirmation": "RenewedPassword#2026",
+        "token": token, "password": PWD_RENEWEDPASSWORD_2026, "password_confirmation": PWD_RENEWEDPASSWORD_2026,
     })
     assert changed.status_code == 200
-    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "OldPassword#2026"}).status_code == 401
-    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "RenewedPassword#2026"}).status_code == 200
+    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026}).status_code == 401
+    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_RENEWEDPASSWORD_2026}).status_code == 200
     assert client.post("/api/v1/auth/password-recovery/confirm", json={
-        "token": token, "password": "AnotherPassword#2026", "password_confirmation": "AnotherPassword#2026",
+        "token": token, "password": PWD_ANOTHERPASSWORD_2026, "password_confirmation": PWD_ANOTHERPASSWORD_2026,
     }).status_code == 400
 
 
 def test_admin_password_reset_invalidates_pending_recovery_link(monkeypatch):
     client, session, sent = _client(monkeypatch)
     now = datetime.now(UTC)
-    user = User(id=uuid4(), username="target@correo.test", password_hash=hash_password("OldPassword#2026"), active=True, role="analyst", email_verified_at=now)
-    admin = User(id=uuid4(), username="admin@correo.test", password_hash=hash_password("AdminPassword#2026"), active=True, role="platform_admin", email_verified_at=now)
+    user = User(id=uuid4(), username="target@correo.test", password_hash=hash_password(PWD_OLDPASSWORD_2026), active=True, role="analyst", email_verified_at=now)
+    admin = User(id=uuid4(), username="admin@correo.test", password_hash=hash_password(PWD_ADMINPASSWORD_2026), active=True, role="platform_admin", email_verified_at=now)
     session.add_all([user, admin])
     session.commit()
     headers = {"Authorization": f"Bearer {issue_access_token(session, admin.id)}"}
     assert client.post("/api/v1/auth/password-recovery", json={"username": user.username}).status_code == 202
     token = _token(sent[-1], "reset_password")
-    assert client.patch(f"/api/v1/admin/users/{user.id}", headers=headers, json={"password": "AdminReset#2026"}).status_code == 200
-    response = client.post("/api/v1/auth/password-recovery/confirm", json={"token": token, "password": "AttackerPassword#2026", "password_confirmation": "AttackerPassword#2026"})
+    assert client.patch(f"/api/v1/admin/users/{user.id}", headers=headers, json={"password": PWD_ADMIN_RESET_2026}).status_code == 200
+    response = client.post("/api/v1/auth/password-recovery/confirm", json={"token": token, "password": PWD_ATTACKERPASSWORD_2026, "password_confirmation": PWD_ATTACKERPASSWORD_2026})
     assert response.status_code == 400
-    assert client.post("/api/v1/auth/token", data={"username": user.username, "password": "AdminReset#2026"}).status_code == 200
+    assert client.post("/api/v1/auth/token", data={"username": user.username, "password": PWD_ADMIN_RESET_2026}).status_code == 200
 
 
 def test_recovery_and_resend_share_throttle_without_account_enumeration(monkeypatch):
     client, session, sent = _client(monkeypatch)
     monkeypatch.setenv("ACCOUNT_EMAIL_MAX_REQUESTS", "2")
-    user = User(id=uuid4(), username="limited@correo.test", password_hash=hash_password("OldPassword#2026"), active=True, role="analyst", email_verified_at=datetime.now(UTC))
+    user = User(id=uuid4(), username="limited@correo.test", password_hash=hash_password(PWD_OLDPASSWORD_2026), active=True, role="analyst", email_verified_at=datetime.now(UTC))
     session.add(user)
     session.commit()
     payload = {"username": user.username}
@@ -142,11 +154,11 @@ def test_recovery_and_resend_share_throttle_without_account_enumeration(monkeypa
 def test_admin_deactivation_of_pending_account_blocks_reactivation_and_resend(monkeypatch):
     client, session, sent = _client(monkeypatch)
     package = current_onboarding_package()
-    response = client.post("/api/v1/auth/register", json={"organization_name": "Pending Org", "username": "pending@correo.test", "password": "OwnerPassword#2026", "password_confirmation": "OwnerPassword#2026", "accepted_document_package_id": package.package_id, "accepted_document_package_version": package.version, "accepted_document_package_sha256": package.sha256, "acceptance_confirmed": True})
+    response = client.post("/api/v1/auth/register", json={"organization_name": "Pending Org", "username": "pending@correo.test", "password": PWD_OWNERPASSWORD_2026, "password_confirmation": PWD_OWNERPASSWORD_2026, "accepted_document_package_id": package.package_id, "accepted_document_package_version": package.version, "accepted_document_package_sha256": package.sha256, "acceptance_confirmed": True})
     assert response.status_code == 201
     token = _token(sent[-1], "verify_email")
     user = session.query(User).filter_by(username="pending@correo.test").one()
-    admin = User(id=uuid4(), username="admin2@correo.test", password_hash=hash_password("AdminPassword#2026"), active=True, role="platform_admin", email_verified_at=datetime.now(UTC))
+    admin = User(id=uuid4(), username="admin2@correo.test", password_hash=hash_password(PWD_ADMINPASSWORD_2026), active=True, role="platform_admin", email_verified_at=datetime.now(UTC))
     session.add(admin)
     session.commit()
     headers = {"Authorization": f"Bearer {issue_access_token(session, admin.id)}"}
@@ -166,15 +178,15 @@ def test_confirmation_limits_are_independent_by_operation(monkeypatch):
     limited = client.post("/api/v1/auth/email-verification/confirm", json=invalid)
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) > 0
-    recovery = {"token": "x" * 48, "password": "StrongPassword#2026", "password_confirmation": "StrongPassword#2026"}
+    recovery = {"token": "x" * 48, "password": PWD_STRONGPASSWORD_2026, "password_confirmation": PWD_STRONGPASSWORD_2026}
     assert client.post("/api/v1/auth/password-recovery/confirm", json=recovery).status_code == 400
 
 
 def test_admin_can_restore_activation_without_activating_or_sending_email(monkeypatch):
     client, session, sent = _client(monkeypatch)
     now = datetime.now(UTC)
-    user = User(id=uuid4(), username="legacy@correo.test", password_hash=hash_password("OldPassword#2026"), active=False, role="organization_owner", email_verified_at=None)
-    admin = User(id=uuid4(), username="admin3@correo.test", password_hash=hash_password("AdminPassword#2026"), active=True, role="platform_admin", email_verified_at=now)
+    user = User(id=uuid4(), username="legacy@correo.test", password_hash=hash_password(PWD_OLDPASSWORD_2026), active=False, role="organization_owner", email_verified_at=None)
+    admin = User(id=uuid4(), username="admin3@correo.test", password_hash=hash_password(PWD_ADMINPASSWORD_2026), active=True, role="platform_admin", email_verified_at=now)
     session.add_all([user, admin])
     session.commit()
     path = f"/api/v1/admin/users/{user.id}/restore-email-activation"
@@ -198,20 +210,20 @@ def test_password_recovery_revokes_all_existing_sessions_and_preserves_others(mo
     from securecode.adapters.postgres.models import UserSession
 
     now = datetime.now(UTC)
-    user = User(id=uuid4(), username="recover@correo.test", password_hash=hash_password("OldPassword#2026"), active=True, role="analyst", email_verified_at=now)
-    other = User(id=uuid4(), username="other@correo.test", password_hash=hash_password("OtherPassword#2026"), active=True, role="analyst", email_verified_at=now)
+    user = User(id=uuid4(), username="recover@correo.test", password_hash=hash_password(PWD_OLDPASSWORD_2026), active=True, role="analyst", email_verified_at=now)
+    other = User(id=uuid4(), username="other@correo.test", password_hash=hash_password(PWD_OTHERPASSWORD_2026), active=True, role="analyst", email_verified_at=now)
     session.add_all([user, other])
     session.commit()
 
-    bearer = client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "OldPassword#2026"}).json()["access_token"]
+    bearer = client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026}).json()["access_token"]
     browser = client.post(
         "/api/v1/auth/session",
-        data={"username": "recover@correo.test", "password": "OldPassword#2026"},
+        data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026},
         headers={"Origin": "http://testserver"},
     )
     assert browser.status_code == 200
     csrf = browser.json()["csrf_token"]
-    other_bearer = client.post("/api/v1/auth/token", data={"username": "other@correo.test", "password": "OtherPassword#2026"}).json()["access_token"]
+    other_bearer = client.post("/api/v1/auth/token", data={"username": "other@correo.test", "password": PWD_OTHERPASSWORD_2026}).json()["access_token"]
 
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {bearer}"}).status_code == 200
     assert client.get("/api/v1/auth/me").status_code == 200
@@ -221,15 +233,15 @@ def test_password_recovery_revokes_all_existing_sessions_and_preserves_others(mo
     token = _token(sent[-1], "reset_password")
     changed = client.post(
         "/api/v1/auth/password-recovery/confirm",
-        json={"token": token, "password": "RenewedPassword#2026", "password_confirmation": "RenewedPassword#2026"},
+        json={"token": token, "password": PWD_RENEWEDPASSWORD_2026, "password_confirmation": PWD_RENEWEDPASSWORD_2026},
     )
     assert changed.status_code == 200
 
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {bearer}"}).status_code == 401
     assert client.get("/api/v1/auth/me").status_code == 401
     assert client.post("/api/v1/auth/logout", headers={"Origin": "http://testserver", "X-CSRF-Token": csrf}).status_code == 401
-    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "OldPassword#2026"}).status_code == 401
-    new_bearer = client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "RenewedPassword#2026"}).json()["access_token"]
+    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026}).status_code == 401
+    new_bearer = client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_RENEWEDPASSWORD_2026}).json()["access_token"]
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {new_bearer}"}).status_code == 200
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {other_bearer}"}).status_code == 200
 
@@ -241,7 +253,7 @@ def test_password_recovery_revokes_all_existing_sessions_and_preserves_others(mo
 
     reused = client.post(
         "/api/v1/auth/password-recovery/confirm",
-        json={"token": token, "password": "AnotherPassword#2026", "password_confirmation": "AnotherPassword#2026"},
+        json={"token": token, "password": PWD_ANOTHERPASSWORD_2026, "password_confirmation": PWD_ANOTHERPASSWORD_2026},
     )
     assert reused.status_code == 400
 
@@ -254,18 +266,18 @@ def test_password_recovery_rejects_invalid_and_expired_tokens_without_side_effec
     from securecode.adapters.postgres.models import AccountActionToken, UserSession
 
     now = datetime.now(UTC)
-    user = User(id=uuid4(), username="recover@correo.test", password_hash=hash_password("OldPassword#2026"), active=True, role="analyst", email_verified_at=now)
+    user = User(id=uuid4(), username="recover@correo.test", password_hash=hash_password(PWD_OLDPASSWORD_2026), active=True, role="analyst", email_verified_at=now)
     session.add(user)
     session.commit()
-    bearer = client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "OldPassword#2026"}).json()["access_token"]
+    bearer = client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026}).json()["access_token"]
 
     invalid = client.post(
         "/api/v1/auth/password-recovery/confirm",
-        json={"token": "x" * 48, "password": "RenewedPassword#2026", "password_confirmation": "RenewedPassword#2026"},
+        json={"token": "x" * 48, "password": PWD_RENEWEDPASSWORD_2026, "password_confirmation": PWD_RENEWEDPASSWORD_2026},
     )
     assert invalid.status_code == 400
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {bearer}"}).status_code == 200
-    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "OldPassword#2026"}).status_code == 200
+    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026}).status_code == 200
 
     raw = "expired-token-" + "a" * 40
     session.add(AccountActionToken(
@@ -276,11 +288,11 @@ def test_password_recovery_rejects_invalid_and_expired_tokens_without_side_effec
     session.commit()
     expired = client.post(
         "/api/v1/auth/password-recovery/confirm",
-        json={"token": raw, "password": "RenewedPassword#2026", "password_confirmation": "RenewedPassword#2026"},
+        json={"token": raw, "password": PWD_RENEWEDPASSWORD_2026, "password_confirmation": PWD_RENEWEDPASSWORD_2026},
     )
     assert expired.status_code == 400
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {bearer}"}).status_code == 200
-    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "OldPassword#2026"}).status_code == 200
+    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026}).status_code == 200
     assert session.query(UserSession).filter(UserSession.user_id == user.id, UserSession.revoked_at.is_(None)).count() >= 1
 
 
@@ -290,10 +302,10 @@ def test_password_recovery_is_atomic_when_session_revocation_fails(monkeypatch):
     from securecode.api.security import verify_password
 
     now = datetime.now(UTC)
-    user = User(id=uuid4(), username="recover@correo.test", password_hash=hash_password("OldPassword#2026"), active=True, role="analyst", email_verified_at=now)
+    user = User(id=uuid4(), username="recover@correo.test", password_hash=hash_password(PWD_OLDPASSWORD_2026), active=True, role="analyst", email_verified_at=now)
     session.add(user)
     session.commit()
-    bearer = client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "OldPassword#2026"}).json()["access_token"]
+    bearer = client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026}).json()["access_token"]
     client.post("/api/v1/auth/password-recovery", json={"username": "recover@correo.test"})
     token = _token(sent[-1], "reset_password")
 
@@ -305,7 +317,7 @@ def test_password_recovery_is_atomic_when_session_revocation_fails(monkeypatch):
         failing_client.cookies.update(client.cookies)
         result = failing_client.post(
             "/api/v1/auth/password-recovery/confirm",
-            json={"token": token, "password": "RenewedPassword#2026", "password_confirmation": "RenewedPassword#2026"},
+            json={"token": token, "password": PWD_RENEWEDPASSWORD_2026, "password_confirmation": PWD_RENEWEDPASSWORD_2026},
         )
     assert result.status_code == 500
     session.rollback()
@@ -313,9 +325,9 @@ def test_password_recovery_is_atomic_when_session_revocation_fails(monkeypatch):
     fresh = sessionmaker(bind=session.get_bind())()
     try:
         db_user = fresh.query(User).filter(User.username == "recover@correo.test").one()
-        assert verify_password("OldPassword#2026", db_user.password_hash)
-        assert not verify_password("RenewedPassword#2026", db_user.password_hash)
+        assert verify_password(PWD_OLDPASSWORD_2026, db_user.password_hash)
+        assert not verify_password(PWD_RENEWEDPASSWORD_2026, db_user.password_hash)
     finally:
         fresh.close()
-    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": "OldPassword#2026"}).status_code == 200
+    assert client.post("/api/v1/auth/token", data={"username": "recover@correo.test", "password": PWD_OLDPASSWORD_2026}).status_code == 200
     assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {bearer}"}).status_code == 200

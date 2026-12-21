@@ -1,5 +1,6 @@
 """Optional race test against an explicitly supplied, disposable PostgreSQL DB."""
 import os
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
@@ -18,7 +19,7 @@ from tests.conftest import issue_access_token
 
 @pytest.mark.skipif(not os.getenv('COMMERCIAL_TEST_DATABASE_URL'), reason='Requires disposable PostgreSQL test database')
 def test_simultaneous_registrations_create_one_commitment(monkeypatch):
-    monkeypatch.setenv('JWT_SECRET_KEY', 'test-secret-key-that-is-at-least-32-bytes-long')
+    monkeypatch.setenv('JWT_SECRET_KEY', secrets.token_urlsafe(48))
     engine = create_engine(os.environ['COMMERCIAL_TEST_DATABASE_URL'])
     Base.metadata.create_all(engine)
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
