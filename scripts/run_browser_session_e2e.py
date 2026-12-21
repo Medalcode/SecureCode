@@ -191,6 +191,60 @@ def main() -> None:
                 "() => { const button = document.getElementById('btnLogout'); return button && button.hidden; }"
             )
             assert context.request.get(f"{base_url}/api/v1/auth/me").status == 401
+            page.click('#btnOpenLogin')
+            page.fill('#authUsername', 'commercial.browser@example.com')
+            page.fill('#authPassword', _PASSWORD)
+            with page.expect_response(lambda response: response.url.endswith('/api/v1/auth/session') and response.request.method == 'POST') as owner_login:
+                page.click('#loginForm button[type="submit"]')
+            assert owner_login.value.status == 200
+            page.wait_for_function("() => document.querySelector('#userProfileName').textContent === 'commercial.browser@example.com'")
+            page.click('[data-view="organization"]')
+            page.wait_for_selector('#organizationPanel:not([hidden])')
+            page.fill('#organizationMemberUsername', 'manager.browser@example.com')
+            page.select_option('#organizationMemberRole', 'organization_admin')
+            page.fill('#organizationMemberPassword', _PASSWORD)
+            with page.expect_response(lambda response: response.url.endswith('/api/v1/organization/members') and response.request.method == 'POST') as created_manager:
+                page.click('#btnCreateOrganizationAnalyst')
+            assert created_manager.value.status == 201
+            page.wait_for_function("() => document.querySelector('#organizationMembersBody').textContent.includes('Administrador')")
+            page.fill('#organizationMemberUsername', 'reader.browser@example.com')
+            page.select_option('#organizationMemberRole', 'viewer')
+            page.fill('#organizationMemberPassword', _PASSWORD)
+            with page.expect_response(lambda response: response.url.endswith('/api/v1/organization/members') and response.request.method == 'POST') as created_viewer:
+                page.click('#btnCreateOrganizationAnalyst')
+            assert created_viewer.value.status == 201
+            page.wait_for_function("() => document.querySelector('#organizationMembersBody').textContent.includes('Solo lectura')")
+            page.click('#btnLogout')
+            page.wait_for_function("() => document.querySelector('#btnLogout').hidden")
+            page.click('#btnOpenLogin')
+            page.fill('#authUsername', 'reader.browser@example.com')
+            page.fill('#authPassword', _PASSWORD)
+            with page.expect_response(lambda response: response.url.endswith('/api/v1/auth/session') and response.request.method == 'POST') as viewer_login:
+                page.click('#loginForm button[type="submit"]')
+            assert viewer_login.value.status == 200
+            page.wait_for_function("() => document.querySelector('#userProfileName').textContent === 'reader.browser@example.com'")
+            assert page.locator('#btnNewEval').is_hidden()
+            assert page.locator('#evaluatorForm').is_hidden()
+            assert page.locator('[data-view="organization"]').is_hidden()
+            assert page.locator('[data-view="usage"]').is_hidden()
+            assert page.locator('[data-view="subscription"]').is_hidden()
+            page.set_viewport_size({'width': 390, 'height': 800})
+            assert page.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
+            page.set_viewport_size({'width': 1280, 'height': 800})
+            page.click('#btnLogout')
+            page.wait_for_function("() => document.querySelector('#btnLogout').hidden")
+            page.click('#btnOpenLogin')
+            page.fill('#authUsername', 'manager.browser@example.com')
+            page.fill('#authPassword', _PASSWORD)
+            with page.expect_response(lambda response: response.url.endswith('/api/v1/auth/session') and response.request.method == 'POST') as manager_login:
+                page.click('#loginForm button[type="submit"]')
+            assert manager_login.value.status == 200
+            page.wait_for_function("() => document.querySelector('#userProfileName').textContent === 'manager.browser@example.com'")
+            assert page.locator('[data-view="usage"]').is_hidden()
+            assert page.locator('[data-view="subscription"]').is_hidden()
+            page.click('[data-view="organization"]')
+            page.wait_for_selector('#organizationPanel:not([hidden])')
+            assert page.locator('#organizationAdminRoleOption').is_hidden()
             assert not errors, errors
             browser.close()
     finally:

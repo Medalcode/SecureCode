@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261220-commercial-v1">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261220-rf11-draft">
 </head>
 <body>
 
@@ -643,9 +643,10 @@
           <div class="evaluator-hero" style="text-align: left; margin-bottom: 24px;"><h1>Mi Organización</h1><p>Gestiona analistas y el alcance autorizado de repositorios de tu organización.</p></div>
           <div id="organizationPanel" hidden>
             <div class="data-table-wrapper">
-              <div class="data-table-header"><div><div class="data-table-title">Equipo de análisis</div><div class="admin-helper">El propietario crea y administra únicamente cuentas Analyst de su propia organización.</div><div class="admin-helper" id="organizationAnalystQuota" aria-live="polite"></div></div><button type="button" class="btn-copy" id="btnRefreshOrganization">Actualizar</button></div>
+              <div class="data-table-header"><div><div class="data-table-title">Equipo de análisis</div><div class="admin-helper">Administra analistas y usuarios de solo lectura de tu organización.</div><div class="admin-helper" id="organizationAnalystQuota" aria-live="polite"></div></div><button type="button" class="btn-copy" id="btnRefreshOrganization">Actualizar</button></div>
               <form id="createOrganizationMemberForm" class="admin-user-form" novalidate>
-                <div class="input-group"><label for="organizationMemberUsername">Correo del analista</label><input class="input-control" id="organizationMemberUsername" type="email" maxlength="100" required></div>
+                <div class="input-group"><label for="organizationMemberUsername">Correo del integrante</label><input class="input-control" id="organizationMemberUsername" type="email" maxlength="100" required></div>
+                <div class="input-group"><label for="organizationMemberRole">Rol</label><select class="input-control" id="organizationMemberRole"><option value="analyst">Analista</option><option value="viewer">Solo lectura</option><option value="organization_admin" id="organizationAdminRoleOption">Administrador de organización</option></select></div>
 
                 <div class="input-group" id="passwordStrategyGroup">
                   <div class="password-strategy-radio">
@@ -667,7 +668,7 @@
 
 
 
-                <div class="admin-form-actions"><div class="admin-feedback" id="organizationMemberFeedback" role="status" aria-live="polite"></div><button class="btn-primary" id="btnCreateOrganizationAnalyst" type="submit">Crear Analyst</button></div>
+                <div class="admin-form-actions"><div class="admin-feedback" id="organizationMemberFeedback" role="status" aria-live="polite"></div><button class="btn-primary" id="btnCreateOrganizationAnalyst" type="submit">Crear integrante</button></div>
               </form>
               <table class="modern-table"><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="organizationMembersBody"></tbody></table>
             </div>
@@ -931,6 +932,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261220-commercial-v1"></script>
+  <script src="/static/js/app.js?v=20261220-rf11-draft"></script>
 </body>
 </html>

@@ -143,6 +143,16 @@ def test_phase5_full_two_organization_flow(monkeypatch):
         assert "no-store" in pdf.headers["cache-control"]
         assert client.get(f"/api/v1/evaluations/{evaluation_id}/report.pdf", headers=owner_b).status_code in (403, 404)
 
+        viewer = client.post('/api/v1/organization/members', headers=owner_a, json={
+            'username': 'viewer@alpha.test', 'password': 'ViewerPassword#2026', 'role': 'viewer'})
+        assert viewer.status_code == 201
+        viewer_headers = _headers(client, 'viewer@alpha.test', 'ViewerPassword#2026')
+        assert client.get(f'/api/v1/evaluations/{evaluation_id}', headers=viewer_headers).status_code == 200
+        assert client.get(f'/api/v1/evaluations/{evaluation_id}/report.pdf', headers=viewer_headers).content.startswith(b'%PDF')
+        foreign_id = ids['beta-GH-001']
+        assert client.get(f'/api/v1/evaluations/{foreign_id}', headers=viewer_headers).status_code == 404
+        assert client.get(f'/api/v1/evaluations/{foreign_id}/report.pdf', headers=viewer_headers).status_code == 404
+
         acceptances_a = client.get("/api/v1/organization/service-acceptances", headers=owner_a)
         acceptances_b = client.get("/api/v1/organization/service-acceptances", headers=owner_b)
         assert acceptances_a.status_code == acceptances_b.status_code == 200

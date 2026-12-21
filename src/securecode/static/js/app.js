@@ -273,7 +273,7 @@
           }
           return;
         }
-        if (item.dataset.view === 'organization' && !isOrganizationOwner()) return;
+        if (item.dataset.view === 'organization' && !['organization_owner','organization_admin'].includes(state.accessRole)) return;
         if (item.dataset.view === 'management-report' && !isOrganizationOwner()) return;
         switchView(item.dataset.view, item.dataset.title);
       });
@@ -305,7 +305,8 @@
 
   function switchView(viewId, title) {
     if ((viewId === 'admin' && !isPlatformAdmin()) ||
-      ((viewId === 'organization' || viewId === 'management-report') && !isOrganizationOwner())) {
+      (viewId === 'organization' && !['organization_owner','organization_admin'].includes(state.accessRole)) ||
+      (viewId === 'management-report' && !isOrganizationOwner())) {
       viewId = 'evaluator';
       title = 'Evaluador de Controles';
     }
@@ -340,9 +341,17 @@
       adminNav.setAttribute('aria-hidden', String(!allowed));
     }
     const ownerAllowed = isOrganizationOwner();
+    const managerAllowed = Boolean(state.csrfToken && ['organization_owner','organization_admin'].includes(state.accessRole));
+    const viewerOnly = state.accessRole === 'viewer';
+    const evalFormCard = document.getElementById('evaluatorForm')?.closest('.eval-card');
+    if (evalFormCard) evalFormCard.hidden = viewerOnly;
+    const newEval = document.getElementById('btnNewEval');
+    if (newEval) newEval.hidden = viewerOnly;
+    const resetResult = document.getElementById('btnResetResult');
+    if (resetResult) resetResult.hidden = viewerOnly;
     if (organizationNav) {
-      organizationNav.hidden = !ownerAllowed;
-      organizationNav.setAttribute('aria-hidden', String(!ownerAllowed));
+      organizationNav.hidden = !managerAllowed;
+      organizationNav.setAttribute('aria-hidden', String(!managerAllowed));
     }
     if (managementReportNav) {
       managementReportNav.hidden = !ownerAllowed;
@@ -358,11 +367,11 @@
     }
     const authenticated = Boolean(state.csrfToken && state.accessRole);
     if (settingsNav) {
-      settingsNav.hidden = !authenticated;
-      settingsNav.setAttribute('aria-hidden', String(!authenticated));
+      settingsNav.hidden = !authenticated || viewerOnly;
+      settingsNav.setAttribute('aria-hidden', String(!authenticated || viewerOnly));
     }
     if (!allowed && state.activeTab === 'admin') switchView('evaluator', 'Evaluador de Controles');
-    if (!ownerAllowed && state.activeTab === 'organization') switchView('evaluator', 'Evaluador de Controles');
+    if (!managerAllowed && state.activeTab === 'organization') switchView('evaluator', 'Evaluador de Controles');
     if (!ownerAllowed && state.activeTab === 'management-report') switchView('evaluator', 'Evaluador de Controles');
   }
 
@@ -1580,6 +1589,7 @@
   }
 
   async function loadEnterpriseTrial() {
+    if (state.accessRole === 'viewer') return;
     if (!state.csrfToken) return;
     try {
       const response = await authFetch('/api/v1/enterprise-trial', { headers: {} });
@@ -1690,6 +1700,7 @@
   }
 
   function initOrganizationConsole() {
+    document.getElementById('organizationMemberRole')?.addEventListener('change', renderOrganizationMembers);
     document.getElementById('btnRefreshOrganization')?.addEventListener('click', refreshOrganization);
     document.querySelectorAll('input[name="passwordStrategy"]').forEach((radio) => {
       radio.addEventListener('change', updateOrganizationPasswordStrategy);
@@ -1749,7 +1760,7 @@
     const notice = document.getElementById('organizationAccessNotice');
     const passwordPanel = document.getElementById('organizationPasswordPanel');
     if (!panel || !notice || !passwordPanel) return;
-    if (!isOrganizationOwner()) {
+    if (!['organization_owner','organization_admin'].includes(state.accessRole)) {
       panel.hidden = true;
       notice.hidden = false;
       notice.textContent = state.csrfToken ? 'Sólo el propietario de la organización puede administrar el equipo.' : 'Inicia sesión con el propietario de la organización para administrar el equipo.';
@@ -1795,18 +1806,22 @@
     if (!body || !select) return;
     const members = state.organizationMembers || [];
     const entitlement = state.organizationAnalystEntitlements;
+    const adminOption = document.getElementById('organizationAdminRoleOption');
+    if (adminOption) adminOption.hidden = !isOrganizationOwner();
     if (quota && entitlement) {
       quota.textContent = `Cupos Analyst: ${entitlement.active_analysts} de ${entitlement.analyst_limit} utilizados (${entitlement.source}).`;
     }
     if (createButton && entitlement) {
-      const exhausted = entitlement.analysts_remaining <= 0;
+      const exhausted = document.getElementById('organizationMemberRole')?.value === 'analyst' && entitlement.analysts_remaining <= 0;
       createButton.disabled = exhausted;
       createButton.title = exhausted ? 'No quedan cupos disponibles para crear Analyst.' : '';
     }
     body.innerHTML = members.map(member => {
       const owner = member.role === 'organization_owner';
-      const action = owner ? '<span class="admin-helper">Propietario</span>' : `<div class="admin-action-group"><button type="button" class="btn-inline-danger" data-organization-member="${escapeHTML(member.id)}" data-active="${member.active}">${member.active ? 'Desactivar' : 'Activar'}</button><button type="button" class="btn-copy" data-organization-reset="${escapeHTML(member.id)}" data-organization-username="${escapeHTML(member.username)}">Restablecer</button></div>`;
-      return `<tr><td>${escapeHTML(member.username)}</td><td>${owner ? 'Organization Owner' : 'Analyst'}</td><td>${member.active ? 'Activo' : 'Desactivado'}</td><td>${action}</td></tr>`;
+      const protectedMember = owner || (member.role === 'organization_admin' && !isOrganizationOwner());
+      const action = protectedMember ? '<span class="admin-helper">Protegido</span>' : `<div class="admin-action-group"><button type="button" class="btn-inline-danger" data-organization-member="${escapeHTML(member.id)}" data-active="${member.active}">${member.active ? 'Desactivar' : 'Activar'}</button><button type="button" class="btn-copy" data-organization-reset="${escapeHTML(member.id)}" data-organization-username="${escapeHTML(member.username)}">Restablecer</button></div>`;
+      const labels = {organization_owner: 'Propietario', organization_admin: 'Administrador', analyst: 'Analista', viewer: 'Solo lectura'};
+      return `<tr><td>${escapeHTML(member.username)}</td><td>${escapeHTML(labels[member.role] || member.role)}</td><td>${member.active ? 'Activo' : 'Desactivado'}</td><td>${action}</td></tr>`;
     }).join('') || '<tr><td colspan="4">No hay miembros.</td></tr>';
     body.querySelectorAll('[data-organization-member]').forEach(button => button.addEventListener('click', () => updateOrganizationAnalyst(button)));
     body.querySelectorAll('[data-organization-reset]').forEach(button => button.addEventListener('click', () => openOrganizationPasswordReset(button)));
@@ -1837,15 +1852,16 @@
     const password = selectedStrategy.value === 'defined' ? passwordInput.value : null;
 
     try {
-      const res = await authFetch('/api/v1/organization/members', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, generate_temp: selectedStrategy.value === 'generate' }) });
+      const role = document.getElementById('organizationMemberRole').value;
+      const res = await authFetch('/api/v1/organization/members', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, role, generate_temp: selectedStrategy.value === 'generate' }) });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'No se pudo crear el Analyst.');
+      if (!res.ok) throw new Error(data.detail || 'No se pudo crear el integrante.');
 
       // Show temporary password panel if the system generated it
       if (data.temporary_password) {
         openOrganizationPasswordPanel(data.username, data.temporary_password);
       } else {
-        event.target.reset(); setOrganizationFeedback('Analyst creado. Entrega la contraseña temporal por un canal seguro.', 'success');
+        event.target.reset(); setOrganizationFeedback('Integrante creado. Entrega la contraseña temporal por un canal seguro.', 'success');
       }
       await refreshOrganization();
     } catch (error) { setOrganizationFeedback(error.message, 'error'); }
@@ -2462,7 +2478,7 @@
           const data = await res.json();
           state.csrfToken = data.csrf_token;
           state.user.username = data.username;
-          state.user.role = data.role === 'platform_admin' ? 'Platform Admin' : data.role === 'organization_owner' ? 'Organization Owner' : 'Analyst';
+          const roleNames={platform_admin:'Platform Admin',organization_owner:'Organization Owner',organization_admin:'Organization Admin',analyst:'Analyst',viewer:'Viewer'}; state.user.role = roleNames[data.role] || data.role;
           localStorage.setItem('securecode_user', JSON.stringify(state.user));
           updateUserBadge();
           closeAuthModal();
@@ -2535,7 +2551,7 @@
       const profile = await res.json();
       state.csrfToken = readCsrfCookie();
       state.user.username = profile.username;
-      state.user.role = profile.role === 'platform_admin' ? 'Platform Admin' : profile.role === 'organization_owner' ? 'Organization Owner' : 'Analyst';
+      const roleNames={platform_admin:'Platform Admin',organization_owner:'Organization Owner',organization_admin:'Organization Admin',analyst:'Analyst',viewer:'Viewer'}; state.user.role = roleNames[profile.role] || profile.role;
       state.accessRole = profile.role;
       localStorage.setItem('securecode_user', JSON.stringify(state.user));
       updateUserBadge();
