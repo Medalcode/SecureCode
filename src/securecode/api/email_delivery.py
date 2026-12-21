@@ -8,9 +8,13 @@ content; templates and account-token policy remain in the API layer.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+
+
+logger = logging.getLogger(__name__)
 
 
 class EmailDeliveryError(RuntimeError):
@@ -34,6 +38,7 @@ def send_resend_email(*, to: str, subject: str, html: str, text: str, idempotenc
     api_key = os.environ.get("RESEND_API_KEY", "").strip()
     sender = os.environ.get("RESEND_FROM_EMAIL", "").strip()
     if not api_key or not sender:
+        logger.warning("email_delivery.configuration_missing")
         raise EmailDeliveryError("Transactional email is not configured")
 
     payload = json.dumps({
@@ -50,12 +55,25 @@ def send_resend_email(*, to: str, subject: str, html: str, text: str, idempotenc
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "User-Agent": "SecureCode/1.0",
             "Idempotency-Key": idempotency_key,
         },
     )
     try:
         with urlopen(request, timeout=_bounded_timeout()) as response:
             if not 200 <= response.status < 300:
+                logger.warning("email_delivery.http_error", extra={"provider_status": response.status})
                 raise EmailDeliveryError("Transactional email provider rejected the request")
-    except (HTTPError, URLError, TimeoutError) as error:
+    except HTTPError as error:
+        logger.warning("email_delivery.http_error", extra={"provider_status": error.code})
+        raise EmailDeliveryError("Transactional email delivery failed") from error
+    except TimeoutError as error:
+        logger.warning("email_delivery.timeout")
+        raise EmailDeliveryError("Transactional email delivery failed") from error
+    except URLError as error:
+        event = (
+            "email_delivery.timeout" if isinstance(error.reason, TimeoutError)
+            else "email_delivery.connection_error"
+        )
+        logger.warning(event)
         raise EmailDeliveryError("Transactional email delivery failed") from error
