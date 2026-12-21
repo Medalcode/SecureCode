@@ -1890,6 +1890,8 @@ def update_organization_member(
     if target.deleted_at is not None:
         raise HTTPException(status_code=409, detail='Restore archived account before modifying it')
     target_role = canonical_role(getattr(target, "role", None))
+    if canonical_role(target_membership.role) != target_role:
+        raise HTTPException(status_code=409, detail="La cuenta tiene roles inconsistentes; requiere revisión administrativa")
     if target_role not in {ORGANIZATION_ADMIN, ANALYST, VIEWER}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Target member cannot be modified by this endpoint")
     if target_role == ORGANIZATION_ADMIN and not is_organization_owner(getattr(current_user, "role", None)):
@@ -2571,6 +2573,8 @@ def _organization_member_for_repo_auth(session: Session, organization_id: UUID, 
     if membership is None or user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found in this organization")
     role = canonical_role(getattr(user, "role", None))
+    if canonical_role(membership.role) != role:
+        raise HTTPException(status_code=409, detail="La cuenta tiene roles inconsistentes; requiere revisión administrativa")
     if role not in {ORGANIZATION_ADMIN, ANALYST, VIEWER}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Repository authorizations apply to organization members only")
     return user

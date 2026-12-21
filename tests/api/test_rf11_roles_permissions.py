@@ -110,6 +110,15 @@ def test_org_admin_can_manage_members_but_not_subscription_or_platform(monkeypat
         assert analyst.status_code == 201
         authz = client.post("/api/v1/organization/repository-authorizations", headers=org_admin, json={"user_id": analyst.json()["id"], "repository": "acme/repo"})
         assert authz.status_code == 201
+        inconsistent = session.query(OrganizationMembership).filter(OrganizationMembership.user_id == UUID(analyst.json()['id'])).one()
+        inconsistent.role = 'organization_owner'
+        session.commit()
+        assert client.patch(f"/api/v1/organization/members/{analyst.json()['id']}", headers=org_admin, json={'active': False}).status_code == 409
+        assert client.post('/api/v1/organization/repository-authorizations', headers=org_admin, json={
+            'user_id': analyst.json()['id'], 'repository': 'acme/other'}).status_code == 409
+        assert client.patch(f"/api/v1/organization/repository-authorizations/{authz.json()['id']}", headers=org_admin, json={'active': False}).status_code == 409
+        inconsistent.role = 'analyst'
+        session.commit()
         assert client.get("/api/v1/management-report", headers=org_admin).status_code == 403
         assert client.get("/api/v1/finops", headers=org_admin).status_code == 403
         assert client.get("/api/v1/subscription", headers=org_admin).status_code == 403
