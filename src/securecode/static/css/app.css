@@ -298,15 +298,6 @@ body {
 .status-dot.unknown { background-color: var(--color-unknown); }
 .status-dot.error { background-color: var(--color-error); }
 
-.sidebar-footer {
-  padding: 14px 16px;
-  border-top: 1px solid var(--border-subtle);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background-color: var(--bg-surface);
-}
-
 .user-profile {
   display: flex;
   align-items: center;
@@ -374,6 +365,26 @@ body {
   align-items: center;
   gap: 16px;
 }
+
+.header-account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.header-account .user-profile {
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+
+.header-account .user-avatar { flex-shrink: 0; }
+.header-account .user-info { min-width: 0; max-width: 190px; }
+.header-account .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .btn-toggle-sidebar {
   background: none;
@@ -1630,4 +1641,9 @@ body {
 @media (max-width: 768px) {
   .sidebar-header { min-height: 64px; padding: 12px 16px; }
   .content-area { background: none; }
+  .header-right { gap: 6px; min-width: 0; }
+  .header-left { min-width: 0; gap: 6px; }
+  .page-title-badge, .system-status-indicator, .header-account .user-role { display: none; }
+  .header-account .user-info { max-width: 105px; }
+  .btn-theme-toggle span { display: none; }
 }
