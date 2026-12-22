@@ -28,7 +28,7 @@ def test_console_shell_remains_available_at_app_route():
     assert response.headers.get("cache-control") == "no-store, max-age=0"
     assert 'href="/" class="brand-badge"' in response.text
     assert 'aria-label="Ir a la página de inicio de SecureCode"' in response.text
-    assert "/static/css/app.css?v=20261222-owner-ui-cleanup-v2" in response.text
+    assert "/static/css/app.css?v=20261222-finance-responsive" in response.text
     assert "/static/js/app.js?v=20261222-admin-finance-tx" in response.text
     assert "Enterprise Trial" in response.text
     assert "enterpriseTrialActivateForm" in response.text

@@ -953,6 +953,17 @@ body {
 .report-table .modern-table th,
 .report-table .modern-table td { padding: 12px 18px; text-align: left; vertical-align: middle; }
 .report-table .modern-table td:first-child { white-space: nowrap; }
+#adminFinancePanel #financeNote,
+#adminFinancePanel .finance-context { padding: 12px 20px 0; margin: 0; }
+#financeFilter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; padding: 16px 20px; }
+#financeFilter label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); min-width: 170px; }
+#financeFilter .input-control { width: 100%; min-width: 0; }
+#financeFilter .btn-copy { height: 40px; padding: 0 18px; white-space: nowrap; }
+#commercialSubscriptionForm { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 16px; align-items: end; padding: 20px; }
+#commercialSubscriptionForm label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); min-width: 0; }
+#commercialSubscriptionForm .input-control { width: 100%; min-width: 0; }
+#commercialSubscriptionForm button[type="submit"] { height: 42px; padding: 0 18px; white-space: nowrap; }
+#commercialSubscriptionForm #commercialFeedback { grid-column: 1 / -1; margin: 0; }
 
 @media (max-width: 760px) {
   .report-hero { align-items: flex-start; flex-direction: column; }
