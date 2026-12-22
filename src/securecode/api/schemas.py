@@ -1,5 +1,7 @@
 import re
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 _GITHUB_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
@@ -108,6 +110,41 @@ class GH003EvidenceResponse(BaseModel):
     branch: str
     required_signatures_enabled: bool | None
     hash: str
+
+
+class GitHubBranchListResponse(BaseModel):
+    default_branch: str
+    branches: list[str]
+
+
+class AdminFinanceSubscriptionRow(BaseModel):
+    plan_id: str
+    active_subscriptions: int
+    billing_status: str = "non_billable"
+
+
+class AdminFinanceEntitlementRow(BaseModel):
+    record_type: Literal['subscription', 'trial']
+    plan_id: str
+    status: Literal['active', 'expired', 'future']
+    count: int
+    billing_status: Literal['non_billable', 'billable'] = 'non_billable'
+
+
+class AdminFinanceResponse(BaseModel):
+    period_start: str | None = None
+    period_end: str | None = None
+    currency: str = "CLP"
+    data_source: str = "not_connected"
+    confirmed_revenue_clp: int | None = None
+    operating_costs_clp: int | None = None
+    net_profit_clp: int | None = None
+    active_non_billable_subscriptions: int
+    subscriptions_by_plan: list[AdminFinanceSubscriptionRow]
+    entitlement_summary: list[AdminFinanceEntitlementRow]
+    commercial_subscriptions: list[dict] = []
+    as_of: str
+    note: str
 
 
 class GH003EvaluationResponse(BaseModel):

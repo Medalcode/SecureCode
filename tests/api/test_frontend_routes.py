@@ -28,8 +28,8 @@ def test_console_shell_remains_available_at_app_route():
     assert response.headers.get("cache-control") == "no-store, max-age=0"
     assert 'href="/" class="brand-badge"' in response.text
     assert 'aria-label="Ir a la página de inicio de SecureCode"' in response.text
-    assert "/static/css/app.css?v=20261207-detailed-reports" in response.text
-    assert "/static/js/app.js?v=20261219-gh002-v3" in response.text
+    assert "/static/css/app.css?v=20261221-unified-header-profile" in response.text
+    assert "/static/js/app.js?v=20261220-rf11-draft" in response.text
     assert "Enterprise Trial" in response.text
     assert "enterpriseTrialActivateForm" in response.text
     assert "SecureCode" in response.text
@@ -52,8 +52,11 @@ def test_console_shell_remains_available_at_app_route():
     assert 'id="newAdminAcknowledgement"' in response.text
     assert 'id="organizationRepositoryAuthorizationForm"' in response.text
     assert 'id="repositoryAuthorizationForm"' not in response.text
-    assert 'data-view="admin" data-title="Consola de Administración" hidden' in response.text
+    assert 'data-view="admin" data-title="Consola de Administración" aria-expanded="false" aria-controls="adminSubmenu" hidden' in response.text
     assert 'id="btnLogout" hidden' in response.text
+    assert 'class="header-account" aria-label="Cuenta autenticada"' in response.text
+    assert response.text.index('id="btnThemeToggle"') < response.text.index('class="header-account"')
+    assert 'class="sidebar-footer"' not in response.text
     assert 'id="btnExportHistory" title="Exportar historial CSV" hidden' in response.text
     assert 'id="btnSubmitEval"' in response.text
     assert 'id="btnSubmitEval" disabled' not in response.text
@@ -127,7 +130,7 @@ def test_api_source_has_no_known_mojibake_markers():
 def test_console_shell_has_no_inline_scripts_and_uses_theme_bootstrap():
     html = Path("src/securecode/static/index.html").read_text(encoding="utf-8")
     assert '<script src="/static/js/theme-init.js"></script>' in html
-    assert '<script src="/static/js/app.js?v=20261219-gh002-v3"></script>' in html
+    assert '<script src="/static/js/app.js?v=20261220-rf11-draft"></script>' in html
     assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261219-gh002-v3"></script>', "")
     assert Path("src/securecode/static/js/theme-init.js").exists()
 
@@ -145,7 +148,7 @@ def test_admin_navigation_is_gated_by_the_server_validated_role():
     assert "finopsNav.hidden = !ownerAllowed;" in script
     assert "subscriptionNav.hidden = !ownerAllowed;" in script
     assert "managementReportNav.hidden = !ownerAllowed;" in script
-    assert "settingsNav.hidden = !authenticated;" in script
+    assert "settingsNav.hidden = !authenticated || viewerOnly;" in script
     assert "if (item.dataset.view === 'admin' && !isPlatformAdmin()) return;" in script
     assert "id=\"registrationForm\"" in Path("src/securecode/static/index.html").read_text(encoding="utf-8")
     assert "id=\"organizationPanel\"" in Path("src/securecode/static/index.html").read_text(encoding="utf-8")
@@ -191,6 +194,21 @@ def test_console_styles_share_the_public_design_tokens():
     assert "--accent-primary: #0d8f7b;" in stylesheet
     assert "--bg-primary: light-dark(#fbfcf9, #081820);" in stylesheet
     assert ".content-area { background: radial-gradient" in stylesheet
+
+
+def test_authenticated_profile_is_a_single_responsive_header_component():
+    html = Path("src/securecode/static/index.html").read_text(encoding="utf-8")
+    stylesheet = Path("src/securecode/static/css/app.css").read_text(encoding="utf-8")
+    script = Path("src/securecode/static/js/app.js").read_text(encoding="utf-8")
+
+    assert html.count('id="userProfileName"') == 1
+    assert html.count('id="userProfileRole"') == 1
+    assert html.count('id="userAvatarInitial"') == 1
+    assert html.count('id="btnLogout"') == 1
+    assert 'class="sidebar-footer"' not in html
+    assert ".header-account" in stylesheet
+    assert ".header-account .user-role { display: none; }" in stylesheet
+    assert "state.user.role = roleNames[profile.role] || profile.role" in script
 
 def test_analyst_password_reset_modal_replaces_prompt():
     """El restablecimiento usa un modal accesible, nunca window.prompt()."""

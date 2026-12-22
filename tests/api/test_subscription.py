@@ -28,6 +28,12 @@ class QueryStub:
     def first(self):
         return self.result
 
+    def with_for_update(self):
+        return self
+
+    def one(self):
+        return self.result
+
     def order_by(self, *_):
         return self
 
@@ -54,6 +60,9 @@ class SessionStub:
     def add(self, item):
         self.added.append(item)
 
+    def get(self, model, key):
+        return None
+
     def commit(self):
         self.commits += 1
 
@@ -70,7 +79,18 @@ def test_first_subscription_is_initialized_as_non_billable_pro_period():
 
     assert response["plan_id"] == "pro"
     assert response["billing_mode"] == "demo_non_billable"
+    assert response["status"] == "active"
     assert response["expires_at"] - response["started_at"] == timedelta(days=30)
+
+
+def test_expired_subscription_is_not_labelled_active():
+    user = UserStub()
+    old = datetime.now(timezone.utc) - timedelta(days=60)
+    subscription = UserSubscription(user_id=user.id, plan_id='pro', started_at=old, expires_at=old + timedelta(days=30), last_changed_at=old)
+    response = get_subscription(SessionStub(subscription, user.id), user)
+    assert response['plan_id'] == 'pro'
+    assert response['status'] == 'expired'
+    assert response['billing_mode'] == 'demo_non_billable'
 
 
 def test_subscription_change_requires_confirmation_and_respects_30_day_lock():

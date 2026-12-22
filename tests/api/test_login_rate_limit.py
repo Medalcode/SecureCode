@@ -1,3 +1,4 @@
+import secrets
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -12,6 +13,9 @@ from securecode.api.app import app
 from securecode.api.dependencies import get_db_session
 from securecode.api.security import hash_password
 
+PWD_CORRECTPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+
+
 
 @pytest.fixture
 def client(monkeypatch):
@@ -21,7 +25,7 @@ def client(monkeypatch):
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
     session.add(User(
-        id=uuid4(), username="auditor@example.com", password_hash=hash_password("CorrectPassword#2026"),
+        id=uuid4(), username="auditor@example.com", password_hash=hash_password(PWD_CORRECTPASSWORD_2026),
         active=True, created_at=datetime.now(UTC),
     ))
     session.commit()
@@ -48,7 +52,7 @@ def test_successful_login_clears_previous_failures(client):
     wrong_payload = {"username": "auditor@example.com", "password": "wrong-password"}
     assert client.post("/api/v1/auth/token", data=wrong_payload).status_code == 401
 
-    success = client.post("/api/v1/auth/token", data={"username": "auditor@example.com", "password": "CorrectPassword#2026"})
+    success = client.post("/api/v1/auth/token", data={"username": "auditor@example.com", "password": PWD_CORRECTPASSWORD_2026})
     assert success.status_code == 200
     assert client.post("/api/v1/auth/token", data=wrong_payload).status_code == 401
 

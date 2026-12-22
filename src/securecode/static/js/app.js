@@ -31,6 +31,8 @@
     activeTab: 'evaluator',
     selectedControl: 'GH-001',
     evaluationAbortController: null,
+    branchDiscoveryController: null,
+    branchDiscoverySequence: 0,
     passwordResetTarget: null,
     publicRecoveryToken: null,
     adminUsers: [],
@@ -263,7 +265,15 @@
     navItems.forEach(item => {
       item.addEventListener('click', () => {
         if (item.dataset.view === 'admin' && !isPlatformAdmin()) return;
-        if (item.dataset.view === 'organization' && !isOrganizationOwner()) return;
+        if (item.dataset.view === 'admin') {
+          const menu = document.getElementById('adminSubmenu');
+          if (menu) {
+            menu.hidden = !menu.hidden;
+            item.setAttribute('aria-expanded', String(!menu.hidden));
+          }
+          return;
+        }
+        if (item.dataset.view === 'organization' && !['organization_owner','organization_admin'].includes(state.accessRole)) return;
         if (item.dataset.view === 'management-report' && !isOrganizationOwner()) return;
         switchView(item.dataset.view, item.dataset.title);
       });
@@ -295,7 +305,8 @@
 
   function switchView(viewId, title) {
     if ((viewId === 'admin' && !isPlatformAdmin()) ||
-      ((viewId === 'organization' || viewId === 'management-report') && !isOrganizationOwner())) {
+      (viewId === 'organization' && !['organization_owner','organization_admin'].includes(state.accessRole)) ||
+      (viewId === 'management-report' && !isOrganizationOwner())) {
       viewId = 'evaluator';
       title = 'Evaluador de Controles';
     }
@@ -322,14 +333,25 @@
     const subscriptionNav = document.querySelector('.nav-item[data-view="subscription"]');
     const settingsNav = document.querySelector('.nav-item[data-view="settings"]');
     const allowed = isPlatformAdmin();
+    const adminSubmenu = document.getElementById('adminSubmenu');
+    if (adminSubmenu && !allowed) adminSubmenu.hidden = true;
+    if (adminNav && !allowed) adminNav.setAttribute('aria-expanded', 'false');
     if (adminNav) {
       adminNav.hidden = !allowed;
       adminNav.setAttribute('aria-hidden', String(!allowed));
     }
     const ownerAllowed = isOrganizationOwner();
+    const managerAllowed = Boolean(state.csrfToken && ['organization_owner','organization_admin'].includes(state.accessRole));
+    const viewerOnly = state.accessRole === 'viewer';
+    const evalFormCard = document.getElementById('evaluatorForm')?.closest('.eval-card');
+    if (evalFormCard) evalFormCard.hidden = viewerOnly;
+    const newEval = document.getElementById('btnNewEval');
+    if (newEval) newEval.hidden = viewerOnly;
+    const resetResult = document.getElementById('btnResetResult');
+    if (resetResult) resetResult.hidden = viewerOnly;
     if (organizationNav) {
-      organizationNav.hidden = !ownerAllowed;
-      organizationNav.setAttribute('aria-hidden', String(!ownerAllowed));
+      organizationNav.hidden = !managerAllowed;
+      organizationNav.setAttribute('aria-hidden', String(!managerAllowed));
     }
     if (managementReportNav) {
       managementReportNav.hidden = !ownerAllowed;
@@ -345,11 +367,11 @@
     }
     const authenticated = Boolean(state.csrfToken && state.accessRole);
     if (settingsNav) {
-      settingsNav.hidden = !authenticated;
-      settingsNav.setAttribute('aria-hidden', String(!authenticated));
+      settingsNav.hidden = !authenticated || viewerOnly;
+      settingsNav.setAttribute('aria-hidden', String(!authenticated || viewerOnly));
     }
     if (!allowed && state.activeTab === 'admin') switchView('evaluator', 'Evaluador de Controles');
-    if (!ownerAllowed && state.activeTab === 'organization') switchView('evaluator', 'Evaluador de Controles');
+    if (!managerAllowed && state.activeTab === 'organization') switchView('evaluator', 'Evaluador de Controles');
     if (!ownerAllowed && state.activeTab === 'management-report') switchView('evaluator', 'Evaluador de Controles');
   }
 
@@ -402,7 +424,15 @@
     loadControlCatalog();
     updateEvaluatorProgress();
 
-    repoInput?.addEventListener('input', updateEvaluatorProgress);
+    let branchDiscoveryTimer = null;
+    repoInput?.addEventListener('input', () => {
+      updateEvaluatorProgress();
+      state.branchDiscoverySequence++;
+      state.branchDiscoveryController?.abort();
+      document.getElementById('branchOptions').innerHTML = '';
+      clearTimeout(branchDiscoveryTimer);
+      branchDiscoveryTimer = setTimeout(loadRepositoryBranches, 350);
+    });
     branchInput?.addEventListener('input', updateEvaluatorProgress);
 
     // Chips de ejemplo rápido
@@ -412,6 +442,7 @@
         const branchVal = chip.dataset.branch || 'main';
         if (repoInput) repoInput.value = repoVal;
         if (branchInput) branchInput.value = branchVal;
+        loadRepositoryBranches();
         updateEvaluatorProgress();
       });
     });
@@ -507,6 +538,33 @@
         document.getElementById('resultContainer').classList.remove('active');
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
+    }
+  }
+
+  async function loadRepositoryBranches() {
+    const repoInput = document.getElementById('repoInput');
+    const branchInput = document.getElementById('branchInput');
+    const options = document.getElementById('branchOptions');
+    const help = document.getElementById('branchInputHelp');
+    const normalized = normalizeGithubRepository(repoInput?.value || '');
+    if (!normalized || !state.csrfToken || !options) return;
+    state.branchDiscoveryController?.abort();
+    const controller = new AbortController();
+    state.branchDiscoveryController = controller;
+    const sequence = ++state.branchDiscoverySequence;
+    if (help) help.textContent = 'Consultando ramas visibles en GitHub…';
+    try {
+      const res = await authFetch(`/api/v1/github/repositories/${encodeURIComponent(normalized.owner)}/${encodeURIComponent(normalized.repository)}/branches`, { headers: {}, signal: controller.signal });
+      if (!res.ok) throw new Error('No se pudieron cargar las ramas disponibles.');
+      const data = await res.json();
+      if (sequence !== state.branchDiscoverySequence) return; // a newer repo value won the race
+      options.innerHTML = (data.branches || []).map(branch => `<option value="${escapeHTML(branch)}"></option>`).join('');
+      if (branchInput && (!branchInput.value || branchInput.value === 'main') && data.default_branch) branchInput.value = data.default_branch;
+      if (help) help.textContent = `Rama predeterminada: ${data.default_branch}. Puedes buscar o elegir otra rama para GH-001/GH-003.`;
+      updateEvaluatorProgress();
+    } catch (error) {
+      if (error.name === 'AbortError') return;
+      if (sequence === state.branchDiscoverySequence && help) help.textContent = 'No fue posible cargar ramas; puedes escribir una rama manualmente.';
     }
   }
 
@@ -948,6 +1006,12 @@
     localStorage.removeItem('securecode_history');
     updateHistoryAccess();
     document.getElementById('btnExportHistory')?.addEventListener('click', exportHistoryCSV);
+    document.getElementById('historyFilter')?.addEventListener('submit', event => { event.preventDefault(); loadPersistentHistory(); });
+    document.getElementById('historyClear')?.addEventListener('click', () => {
+      document.getElementById('historyStart').value = '';
+      document.getElementById('historyEnd').value = '';
+      loadPersistentHistory();
+    });
     document.getElementById('btnDownloadEvaluationPdf')?.addEventListener('click', downloadEvaluationPdf);
     document.getElementById('btnDownloadEvaluationJson')?.addEventListener('click', downloadEvaluationJson);
   }
@@ -974,12 +1038,22 @@
       updateHistoryAccess();
       return;
     }
+    const start = document.getElementById('historyStart')?.value || '';
+    const end = document.getElementById('historyEnd')?.value || '';
+    const status = document.getElementById('historyFilterStatus');
+    if (start && end && start > end) { if (status) status.textContent = 'La fecha inicial debe ser anterior a la final.'; return; }
+    const params = new URLSearchParams({ limit: '100' });
+    if (start) params.set('start', new Date(`${start}T00:00:00`).toISOString());
+    if (end) { const nextDay = new Date(`${end}T00:00:00`); nextDay.setDate(nextDay.getDate() + 1); params.set('end', nextDay.toISOString()); }
+    const sequence = state.historyRequestSequence = (state.historyRequestSequence || 0) + 1;
+    if (status) status.textContent = 'Cargando…';
     try {
-      const res = await authFetch('/api/v1/evaluations/history?limit=20', {
+      const res = await authFetch(`/api/v1/evaluations/history?${params}`, {
         headers: {}
       });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error('No disponible');
       const { evaluations } = await res.json();
+      if (sequence !== state.historyRequestSequence || !state.csrfToken) return;
       state.evalHistory = evaluations.map(item => ({
         id: item.evaluation_id,
         control: item.control_id,
@@ -989,7 +1063,8 @@
         data: null
       }));
       renderHistoryList();
-    } catch { state.evalHistory = []; renderHistoryList(); }
+      if (status) status.textContent = evaluations.length === 100 ? 'Mostrando las 100 más recientes del período.' : `${evaluations.length} resultados`;
+    } catch { if (sequence === state.historyRequestSequence && status) status.textContent = 'No se pudo cargar el historial.'; }
   }
 
   async function loadHistoricalEvaluation(record) {
@@ -1114,6 +1189,8 @@
 
   function updateHistoryAccess() {
     const authenticated = Boolean(state.csrfToken && state.accessRole);
+    const filter = document.getElementById('historyFilter');
+    if (filter) filter.hidden = !authenticated;
     const exportButton = document.getElementById('btnExportHistory');
     if (exportButton) exportButton.hidden = !authenticated;
     renderHistoryList();
@@ -1271,7 +1348,7 @@
     document.getElementById('reportRepositoryCount').textContent = `${summary.unique_authorized_repositories ?? 0} repositorios autorizados`;
     document.getElementById('reportPlanName').textContent = subscription.plan_name || '—';
     document.getElementById('reportPlanPeriod').textContent = subscription.expires_at
-      ? `Vigente hasta ${new Date(subscription.expires_at).toLocaleDateString('es-CL')}` : 'Sin período informado';
+      ? `${new Date(subscription.expires_at) <= new Date() ? 'Venció' : 'Vigente hasta'} ${new Date(subscription.expires_at).toLocaleDateString('es-CL')}` : 'Sin período informado';
 
     const controls = report.by_control || [];
     const repositories = report.by_repository || [];
@@ -1316,6 +1393,7 @@
   // --- Ciclo de suscripción administrado por el propietario de la organización ---
   function initSubscription() {
     document.getElementById('webpaySandboxForm')?.addEventListener('submit', startWebpaySandbox);
+    document.getElementById('btnStartPremiumUpgrade')?.addEventListener('click', startPremiumUpgrade);
     document.getElementById('subscriptionConfirmCheckbox')?.addEventListener('change', event => {
       const confirm = document.getElementById('btnConfirmSubscriptionChange');
       if (confirm) confirm.disabled = !event.target.checked;
@@ -1346,12 +1424,15 @@
       const headers = {};
       const results = await Promise.all([
         authFetch('/api/v1/subscription', { headers }),
-        authFetch('/api/v1/subscription/history?limit=20', { headers })
+        authFetch('/api/v1/subscription/history?limit=20', { headers }),
+        authFetch('/api/v1/billing/transactions?limit=10', { headers })
       ]);
       if (!results[0].ok) throw new Error('No se pudo cargar la suscripción.');
       state.subscriptionData = await results[0].json();
       renderSubscription(state.subscriptionData);
       renderSubscriptionHistory(results[1].ok ? await results[1].json() : []);
+      renderBillingTransactions(results[2].ok ? await results[2].json() : []);
+      handleBillingReturnParams();
     } catch (error) {
       const status = document.getElementById('planSaveStatus');
       if (status) status.textContent = error.message;
@@ -1414,7 +1495,7 @@
   }
 
   function formatSubscriptionDate(value) {
-    return new Date(value).toLocaleDateString('es-CL', { year: 'numeric', month: 'short', day: 'numeric' });
+    return new Date(value).toLocaleDateString('es-CL', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
   }
 
   function planLabel(id) {
@@ -1425,9 +1506,13 @@
     const activePlan = subscription.catalog.find(plan => plan.id === subscription.plan_id);
     if (!activePlan) return;
     document.getElementById('activePlanName').textContent = activePlan.name;
-    document.getElementById('subscriptionPeriodText').textContent = 'Vigente desde ' + formatSubscriptionDate(subscription.started_at) + ' hasta ' + formatSubscriptionDate(subscription.expires_at);
+    const statusLabels = { active: 'Vigente', expired: 'Vencido', future: 'Aún no vigente' };
+    const expiresLabel = subscription.billing_mode === 'commercial_billable' ? new Date(new Date(subscription.expires_at).getTime() - 86400000).toISOString() : subscription.expires_at;
+    document.getElementById('subscriptionPeriodText').textContent = `${statusLabels[subscription.status] || 'Estado no disponible'} · Desde ${formatSubscriptionDate(subscription.started_at)} hasta ${formatSubscriptionDate(expiresLabel)}`;
     document.getElementById('activePlanFeatures').innerHTML = activePlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('');
-    document.getElementById('billingModeBadge').textContent = 'DEMO · SIN COBRO';
+    const commercial = subscription.billing_mode === 'commercial_billable';
+    document.getElementById('billingModeBadge').textContent = commercial ? 'COMERCIAL · SIN COBRO AUTOMÁTICO' : 'DEMO · SIN COBRO';
+    document.getElementById('subscriptionBillingDisclaimer').textContent = commercial ? 'Tu plan comercial no genera cobros automáticos. La prueba de Webpay no cambia el plan.' : 'La suscripción de demostración no genera cargos. La prueba de Webpay no cambia el plan.';
     const changeStatus = document.getElementById('subscriptionChangeStatus');
     const changeHelp = document.getElementById('subscriptionChangeHelp');
     const planStatus = document.getElementById('planSaveStatus');
@@ -1435,21 +1520,114 @@
       changeStatus.textContent = 'Cambio disponible';
       changeHelp.textContent = 'Puedes confirmar un cambio de plan para iniciar un nuevo período de 30 días.';
       planStatus.textContent = 'Cambio de plan disponible';
+    } else if (commercial) {
+      changeStatus.textContent = 'Plan comercial';
+      changeHelp.textContent = 'Los cambios del plan comercial se coordinan con administración.';
+      planStatus.textContent = 'Administrado por la plataforma';
     } else {
       changeStatus.textContent = 'Período bloqueado';
       changeHelp.textContent = 'Próximo cambio disponible: ' + formatSubscriptionDate(subscription.next_change_at) + '.';
       planStatus.textContent = 'Un cambio por cada período de 30 días';
     }
     const options = document.getElementById('planOptions');
+    const card = document.getElementById('premiumUpgradeCard');
+    const summary = document.getElementById('premiumUpgradeSummary');
+    const upgradeBtn = document.getElementById('btnStartPremiumUpgrade');
+    const premiumPlan = subscription.catalog.find(plan => plan.id === 'premium');
+    if (card && summary && upgradeBtn && premiumPlan) {
+      card.hidden = false;
+      if (subscription.plan_id === 'pro') {
+        summary.innerHTML = '<div><b>Plan actual: Pro → Solicitado: Premium</b><span>$' + Number(premiumPlan.price_clp).toLocaleString('es-CL') + ' CLP · período de 30 días (Webpay Plus Sandbox)</span></div><ul>' + premiumPlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('') + '</ul>';
+        upgradeBtn.hidden = false;
+        upgradeBtn.disabled = false;
+        upgradeBtn.textContent = 'Cambiar a Premium';
+      } else {
+        summary.innerHTML = '<div><b>Tu organización ya cuenta con el plan Premium activo.</b><span>Hasta ' + Number(premiumPlan.analyst_limit) + ' Analyst habilitados.</span></div>';
+        upgradeBtn.hidden = true;
+      }
+    }
     const details = document.getElementById('planDetails');
     options.innerHTML = subscription.catalog.map(plan => {
       const active = plan.id === subscription.plan_id;
       const disabled = active || !subscription.can_change;
-      const stateLabel = active ? 'Plan activo' : subscription.can_change ? 'Disponible para cambio' : 'Disponible al finalizar el período';
-      return '<button type="button" class="plan-option ' + (active ? 'active' : '') + '" data-plan-id="' + escapeHTML(plan.id) + '" ' + (disabled ? 'disabled' : '') + '><b>' + escapeHTML(plan.name) + '</b><span>$' + Number(plan.price_clp).toLocaleString('es-CL') + ' CLP/mes</span><small>' + stateLabel + '</small></button>';
+      const stateLabel = active ? `Plan registrado · ${statusLabels[subscription.status] || 'estado no disponible'}` : subscription.can_change ? 'Disponible para cambio' : 'Disponible al finalizar el período';
+      return '<button type="button" class="plan-option ' + (active ? 'active' : '') + '" data-plan-id="' + escapeHTML(plan.id) + '" ' + (disabled ? 'disabled' : '') + '><b>' + escapeHTML(plan.name) + '</b><span>' + (commercial ? 'Precio según acuerdo' : '$' + Number(plan.price_clp).toLocaleString('es-CL') + ' CLP/mes') + '</span><small>' + stateLabel + '</small></button>';
     }).join('');
     options.querySelectorAll('[data-plan-id]').forEach(button => button.addEventListener('click', () => prepareSubscriptionConfirmation(button.dataset.planId)));
-    details.innerHTML = '<div><b>' + escapeHTML(activePlan.name) + '</b><span>$' + Number(activePlan.price_clp).toLocaleString('es-CL') + ' CLP/mes · proyección ES2</span></div><ul>' + activePlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('') + '</ul>';
+    details.innerHTML = '<div><b>' + escapeHTML(activePlan.name) + '</b><span>' + (commercial ? 'Precio según acuerdo comercial' : '$' + Number(activePlan.price_clp).toLocaleString('es-CL') + ' CLP/mes · proyección ES2') + '</span></div><ul>' + activePlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('') + '</ul>';
+  }
+
+  function showPremiumUpgradeBanner(message) {
+    const banner = document.getElementById('premiumUpgradeBanner');
+    if (!banner) return;
+    banner.textContent = message;
+    banner.hidden = false;
+  }
+
+  function handleBillingReturnParams() {
+    const params = new URLSearchParams(location.search);
+    const billingStatus = params.get('billing_status');
+    if (!billingStatus) return;
+    const order = params.get('order') || '';
+    history.replaceState(null, '', location.pathname);
+    switchView('subscription', 'Plan & Niveles de Servicio (SLA)');
+    const messages = {
+      applied: 'Tu organización ha actualizado correctamente su suscripción al plan Premium.' + (order ? ' Orden ' + order + '.' : ''),
+      rejected: 'El pago no pudo ser autorizado. Tu organización conserva su plan actual.' + (order ? ' Orden ' + order + '.' : ''),
+      cancelled: 'La operación fue cancelada. No se realizaron cambios en tu suscripción.',
+      reconciliation_required: 'El pago fue autorizado pero está pendiente de conciliación. No pagues nuevamente.' + (order ? ' Orden ' + order + '.' : ''),
+      unknown: 'No se pudo confirmar el resultado con Transbank. Tu organización conserva su plan actual.'
+    };
+    showPremiumUpgradeBanner(messages[billingStatus] || messages.unknown);
+  }
+
+  function renderBillingTransactions(transactions) {
+    const wrap = document.getElementById('billingTransactionsWrap');
+    const body = document.getElementById('billingTransactionsBody');
+    if (!wrap || !body) return;
+    if (!Array.isArray(transactions) || transactions.length === 0) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    body.innerHTML = transactions.map(tx => (
+      '<tr><td><code>' + escapeHTML(tx.buy_order) + '</code></td>' +
+      '<td>' + escapeHTML(planLabel(tx.from_plan_id)) + ' → ' + escapeHTML(planLabel(tx.to_plan_id)) + '</td>' +
+      '<td>$' + Number(tx.amount_clp).toLocaleString('es-CL') + ' ' + escapeHTML(tx.currency) + '</td>' +
+      '<td>' + escapeHTML(tx.status) + '</td>' +
+      '<td>' + (tx.is_sandbox ? 'Sandbox' : 'Producción') + '</td>' +
+      '<td>' + formatSubscriptionDate(tx.created_at) + '</td></tr>'
+    )).join('');
+  }
+
+  async function startPremiumUpgrade() {
+    const button = document.getElementById('btnStartPremiumUpgrade');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    button.textContent = 'Conectando con Webpay…';
+    showPremiumUpgradeBanner('Creando transacción segura en Webpay Plus Sandbox…');
+    try {
+      const response = await authFetch('/api/v1/billing/upgrades/premium', { method: 'POST' });
+      if (!response.ok) throw new Error(await getApiError(response, 'No se pudo iniciar el cambio a Premium.'));
+      const data = await response.json();
+      if (data.url !== 'https://webpay3gint.transbank.cl/webpayserver/initTransaction') {
+        throw new Error('Destino de Webpay inválido.');
+      }
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = data.url;
+      const token = document.createElement('input');
+      token.type = 'hidden';
+      token.name = 'token_ws';
+      token.value = data.token;
+      form.appendChild(token);
+      document.body.appendChild(form);
+      form.submit();
+    } catch (error) {
+      showPremiumUpgradeBanner(error.message);
+      button.disabled = false;
+      button.textContent = 'Cambiar a Premium';
+    }
   }
 
   function prepareSubscriptionConfirmation(planId) {
@@ -1504,6 +1682,7 @@
   }
 
   async function loadEnterpriseTrial() {
+    if (state.accessRole === 'viewer') return;
     if (!state.csrfToken) return;
     try {
       const response = await authFetch('/api/v1/enterprise-trial', { headers: {} });
@@ -1614,6 +1793,7 @@
   }
 
   function initOrganizationConsole() {
+    document.getElementById('organizationMemberRole')?.addEventListener('change', renderOrganizationMembers);
     document.getElementById('btnRefreshOrganization')?.addEventListener('click', refreshOrganization);
     document.querySelectorAll('input[name="passwordStrategy"]').forEach((radio) => {
       radio.addEventListener('change', updateOrganizationPasswordStrategy);
@@ -1673,7 +1853,7 @@
     const notice = document.getElementById('organizationAccessNotice');
     const passwordPanel = document.getElementById('organizationPasswordPanel');
     if (!panel || !notice || !passwordPanel) return;
-    if (!isOrganizationOwner()) {
+    if (!['organization_owner','organization_admin'].includes(state.accessRole)) {
       panel.hidden = true;
       notice.hidden = false;
       notice.textContent = state.csrfToken ? 'Sólo el propietario de la organización puede administrar el equipo.' : 'Inicia sesión con el propietario de la organización para administrar el equipo.';
@@ -1719,18 +1899,22 @@
     if (!body || !select) return;
     const members = state.organizationMembers || [];
     const entitlement = state.organizationAnalystEntitlements;
+    const adminOption = document.getElementById('organizationAdminRoleOption');
+    if (adminOption) adminOption.hidden = !isOrganizationOwner();
     if (quota && entitlement) {
       quota.textContent = `Cupos Analyst: ${entitlement.active_analysts} de ${entitlement.analyst_limit} utilizados (${entitlement.source}).`;
     }
     if (createButton && entitlement) {
-      const exhausted = entitlement.analysts_remaining <= 0;
+      const exhausted = document.getElementById('organizationMemberRole')?.value === 'analyst' && entitlement.analysts_remaining <= 0;
       createButton.disabled = exhausted;
       createButton.title = exhausted ? 'No quedan cupos disponibles para crear Analyst.' : '';
     }
     body.innerHTML = members.map(member => {
       const owner = member.role === 'organization_owner';
-      const action = owner ? '<span class="admin-helper">Propietario</span>' : `<div class="admin-action-group"><button type="button" class="btn-inline-danger" data-organization-member="${escapeHTML(member.id)}" data-active="${member.active}">${member.active ? 'Desactivar' : 'Activar'}</button><button type="button" class="btn-copy" data-organization-reset="${escapeHTML(member.id)}" data-organization-username="${escapeHTML(member.username)}">Restablecer</button></div>`;
-      return `<tr><td>${escapeHTML(member.username)}</td><td>${owner ? 'Organization Owner' : 'Analyst'}</td><td>${member.active ? 'Activo' : 'Desactivado'}</td><td>${action}</td></tr>`;
+      const protectedMember = owner || (member.role === 'organization_admin' && !isOrganizationOwner());
+      const action = protectedMember ? '<span class="admin-helper">Protegido</span>' : `<div class="admin-action-group"><button type="button" class="btn-inline-danger" data-organization-member="${escapeHTML(member.id)}" data-active="${member.active}">${member.active ? 'Desactivar' : 'Activar'}</button><button type="button" class="btn-copy" data-organization-reset="${escapeHTML(member.id)}" data-organization-username="${escapeHTML(member.username)}">Restablecer</button></div>`;
+      const labels = {organization_owner: 'Propietario', organization_admin: 'Administrador', analyst: 'Analista', viewer: 'Solo lectura'};
+      return `<tr><td>${escapeHTML(member.username)}</td><td>${escapeHTML(labels[member.role] || member.role)}</td><td>${member.active ? 'Activo' : 'Desactivado'}</td><td>${action}</td></tr>`;
     }).join('') || '<tr><td colspan="4">No hay miembros.</td></tr>';
     body.querySelectorAll('[data-organization-member]').forEach(button => button.addEventListener('click', () => updateOrganizationAnalyst(button)));
     body.querySelectorAll('[data-organization-reset]').forEach(button => button.addEventListener('click', () => openOrganizationPasswordReset(button)));
@@ -1761,15 +1945,16 @@
     const password = selectedStrategy.value === 'defined' ? passwordInput.value : null;
 
     try {
-      const res = await authFetch('/api/v1/organization/members', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, generate_temp: selectedStrategy.value === 'generate' }) });
+      const role = document.getElementById('organizationMemberRole').value;
+      const res = await authFetch('/api/v1/organization/members', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password, role, generate_temp: selectedStrategy.value === 'generate' }) });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'No se pudo crear el Analyst.');
+      if (!res.ok) throw new Error(data.detail || 'No se pudo crear el integrante.');
 
       // Show temporary password panel if the system generated it
       if (data.temporary_password) {
         openOrganizationPasswordPanel(data.username, data.temporary_password);
       } else {
-        event.target.reset(); setOrganizationFeedback('Analyst creado. Entrega la contraseña temporal por un canal seguro.', 'success');
+        event.target.reset(); setOrganizationFeedback('Integrante creado. Entrega la contraseña temporal por un canal seguro.', 'success');
       }
       await refreshOrganization();
     } catch (error) { setOrganizationFeedback(error.message, 'error'); }
@@ -1818,6 +2003,31 @@
 
   // --- Consola de Administración ---
   function initAdminConsole() {
+    document.querySelectorAll('#view-admin table').forEach(table => {
+      const labelRows = () => {
+        const headers = Array.from(table.querySelectorAll('thead th'), cell => cell.textContent.trim());
+        table.querySelectorAll('tbody tr').forEach(row => row.querySelectorAll('td').forEach((cell, index) => {
+          if (!cell.hasAttribute('colspan')) cell.dataset.label = headers[index] || '';
+        }));
+      };
+      new MutationObserver(labelRows).observe(table.tBodies[0], { childList: true, subtree: true });
+      labelRows();
+    });
+    function selectAdminSection(section) {
+      document.querySelectorAll('#view-admin [data-admin-section]').forEach(element => {
+        element.classList.toggle('admin-section-inactive', element.dataset.adminSection !== section);
+      });
+      document.querySelectorAll('[data-admin-target]').forEach(button => {
+        button.setAttribute('aria-current', button.dataset.adminTarget === section ? 'page' : 'false');
+      });
+    }
+    selectAdminSection('overview');
+    document.querySelectorAll('[data-admin-target]').forEach(button => button.addEventListener('click', () => {
+      if (!isPlatformAdmin()) return;
+      selectAdminSection(button.dataset.adminTarget);
+      switchView('admin', 'Consola de Administración');
+      document.querySelector('.content-area')?.scrollTo({ top: 0 });
+    }));
     const btnSimulate = document.getElementById('btnSimulateAudit');
     const createUserForm = document.getElementById('createUserForm');
     const btnRefreshUsers = document.getElementById('btnRefreshUsers');
@@ -1843,6 +2053,11 @@
       });
     }
     if (btnRefreshUsers) btnRefreshUsers.addEventListener('click', refreshAdminUsers);
+    document.getElementById('financeFilter')?.addEventListener('submit', event => { event.preventDefault(); refreshAdminFinance(); });
+    document.getElementById('commercialSubscriptionForm')?.addEventListener('submit', registerCommercialSubscription);
+    document.getElementById('btnExportFinance')?.addEventListener('click', () => {
+      window.location.assign(`/api/v1/admin/finance/export?${financeParams()}`);
+    });
     if (createUserForm) createUserForm.addEventListener('submit', createManagedUser);
     document.getElementById('repositoryAuthorizationForm')?.addEventListener('submit', saveRepositoryAuthorization);
     document.getElementById('passwordResetForm')?.addEventListener('submit', submitPasswordReset);
@@ -1873,6 +2088,7 @@
     if (!isPlatformAdmin()) {
       management.hidden = true;
       document.getElementById('adminAuditTrail').hidden = true;
+      document.getElementById('adminFinancePanel').hidden = true;
       notice.hidden = false;
       return;
     }
@@ -1880,8 +2096,15 @@
       const res = await authFetch('/api/v1/admin/users', { headers: {} });
       if (!res.ok) throw new Error('No autorizado');
       state.adminUsers = await res.json();
+      const ownerSelect = document.getElementById('commercialOwner');
+      if (ownerSelect) {
+        const selected = ownerSelect.value;
+        ownerSelect.innerHTML = '<option value="">Selecciona propietario</option>' + state.adminUsers.filter(user => user.role === 'organization_owner' && user.active && !user.deleted_at).map(user => `<option value="${escapeHTML(user.id)}">${escapeHTML(user.username)}</option>`).join('');
+        ownerSelect.value = selected;
+      }
       renderAdminUsers();
       refreshUserAuditEvents();
+      refreshAdminFinance();
       management.hidden = false;
       notice.hidden = true;
     } catch {
@@ -1890,6 +2113,57 @@
       notice.hidden = false;
       notice.textContent = 'No fue posible cargar la administración de usuarios.';
     }
+  }
+
+  async function refreshAdminFinance() {
+    const panel = document.getElementById('adminFinancePanel');
+    if (!panel || !isPlatformAdmin()) return;
+    try {
+      const res = await authFetch(`/api/v1/admin/finance?${financeParams()}`, { headers: {} });
+      if (!res.ok) throw new Error('No autorizado');
+      const data = await res.json();
+      document.getElementById('financeRevenue').textContent = data.confirmed_revenue_clp === null ? 'No disponible' : `$${data.confirmed_revenue_clp}`;
+      document.getElementById('financeCosts').textContent = data.operating_costs_clp === null ? 'No disponible' : `$${data.operating_costs_clp}`;
+      document.getElementById('financeProfit').textContent = data.net_profit_clp === null ? 'No disponible' : `$${data.net_profit_clp}`;
+      document.getElementById('financeNote').textContent = data.note;
+      const stateLabels = { active: 'Vigente', expired: 'Vencido', future: 'Futuro' };
+      document.getElementById('financeSubscriptionsBody').innerHTML = (data.entitlement_summary || []).map(row => `<tr><td>${row.record_type === 'trial' ? 'Prueba' : 'Plan'}</td><td>${escapeHTML(row.plan_id === 'enterprise_trial' ? 'Enterprise Trial' : row.plan_id)}</td><td>${escapeHTML(stateLabels[row.status] || 'Desconocido')}</td><td>${Number(row.count)}</td><td>${row.billing_status === 'billable' ? 'Facturable' : 'No facturable'}</td></tr>`).join('') || '<tr><td colspan="5">No hay registros para este filtro.</td></tr>';
+      document.getElementById('commercialSubscriptionsBody').innerHTML = (data.commercial_subscriptions || []).map(row => `<tr><td>${escapeHTML(row.username)}</td><td>${escapeHTML(planLabel(row.plan_id))}</td><td>$${Number(row.amount_clp).toLocaleString('es-CL')} CLP</td><td>${escapeHTML(row.next_due_on)}</td><td>${escapeHTML(row.ends_on)}</td></tr>`).join('') || '<tr><td colspan="5">No hay compromisos comerciales para este filtro.</td></tr>';
+      panel.hidden = false;
+    } catch {
+      panel.hidden = true;
+    }
+  }
+
+  async function registerCommercialSubscription(event) {
+    event.preventDefault();
+    const feedback = document.getElementById('commercialFeedback');
+    const button = event.target.querySelector('button[type="submit"]');
+    const data = { user_id: document.getElementById('commercialOwner').value, plan_id: document.getElementById('commercialPlan').value,
+      amount_clp: Number(document.getElementById('commercialAmount').value), starts_on: document.getElementById('commercialStart').value,
+      ends_on: document.getElementById('commercialEnd').value, next_due_on: document.getElementById('commercialDue').value };
+    const ownerLabel = document.getElementById('commercialOwner').selectedOptions[0]?.textContent || '';
+    if (!window.confirm(`Registrar el plan ${planLabel(data.plan_id)} para ${ownerLabel} por $${data.amount_clp.toLocaleString('es-CL')} CLP, con cobro previsto el ${data.next_due_on}? No se realizará ningún cargo automático.`)) return;
+    button.disabled = true;
+    feedback.textContent = 'Registrando…';
+    try {
+      const response = await authFetch('/api/v1/admin/commercial-subscriptions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+      if (!response.ok) throw new Error(await getApiError(response, 'No se pudo registrar la suscripción.'));
+      event.target.reset();
+      feedback.textContent = 'Suscripción comercial registrada. No se realizó ningún cobro.';
+      await refreshAdminFinance();
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally { button.disabled = false; }
+  }
+
+  function financeParams() {
+    const params = new URLSearchParams();
+    const start = document.getElementById('financeStart')?.value;
+    const end = document.getElementById('financeEnd')?.value;
+    if (start) params.set('period_start', start);
+    if (end) params.set('period_end', end);
+    return params.toString();
   }
 
   function renderAdminUsers() {
@@ -1901,11 +2175,11 @@
     const users = state.adminUsers.filter(user =>
       (!search || user.username.toLowerCase().includes(search)) &&
       (!role || user.role === role) &&
-      (!status || (status === 'active') === Boolean(user.active))
+      (status === 'archived' ? Boolean(user.deleted_at) : !user.deleted_at && (!status || (status === 'active') === Boolean(user.active)))
     );
     const count = document.getElementById('adminUserCount');
     if (count) count.textContent = `${users.length} de ${state.adminUsers.length} cuentas`;
-    const activeUsers = state.adminUsers.filter(user => user.active).length;
+    const activeUsers = state.adminUsers.filter(user => user.active && !user.deleted_at).length;
     const administrators = state.adminUsers.filter(user => user.role === 'platform_admin' && user.active).length;
     document.getElementById('adminTotalUsers').textContent = String(state.adminUsers.length);
     document.getElementById('adminActiveUsers').textContent = String(activeUsers);
@@ -1913,9 +2187,10 @@
     body.innerHTML = users.map(user => {
         const action = user.username === state.user.username
           ? '<span class="admin-helper">Cuenta actual</span>'
-          : `<div class="admin-action-group"><button class="btn-inline-danger" data-action="active" data-user-id="${escapeHTML(user.id)}" data-active="${user.active}">${user.active ? 'Desactivar' : 'Activar'}</button><button class="btn-copy" data-action="password" data-user-id="${escapeHTML(user.id)}">Restablecer</button></div>`;
+          : user.deleted_at ? `<button class="btn-copy" data-action="unarchive" data-user-id="${escapeHTML(user.id)}">Restaurar</button>` : `<div class="admin-action-group"><button class="btn-inline-danger" data-action="active" data-user-id="${escapeHTML(user.id)}" data-active="${user.active}">${user.active ? 'Desactivar' : 'Activar'}</button><button class="btn-copy" data-action="password" data-user-id="${escapeHTML(user.id)}">Restablecer</button>${user.role === 'organization_owner' ? '' : `<button class="btn-inline-danger" data-action="archive" data-user-id="${escapeHTML(user.id)}">Eliminar</button>`}</div>`;
         const activity = user.last_login_at || user.updated_at || user.created_at;
-        return `<tr><td>${escapeHTML(user.username)}</td><td>Platform Admin</td><td>${user.active ? 'Activo' : 'Desactivado'}</td><td>${activity ? new Date(activity).toLocaleString() : 'Sin registros'}</td><td>${action}</td></tr>`;
+        const roleNames = {platform_admin: 'Platform Admin', organization_owner: 'Propietario', analyst: 'Analista'};
+        return `<tr><td>${escapeHTML(user.username)}</td><td>${escapeHTML(roleNames[user.role] || user.role)}</td><td>${user.deleted_at ? 'Eliminado' : user.active ? 'Activo' : 'Desactivado'}</td><td>${activity ? new Date(activity).toLocaleString() : 'Sin registros'}</td><td>${action}</td></tr>`;
       }).join('') || '<tr><td colspan="5">No hay cuentas que coincidan con los filtros.</td></tr>';
     body.querySelectorAll('[data-user-id]').forEach(button => button.addEventListener('click', () => manageUserAction(button)));
   }
@@ -2049,6 +2324,17 @@
   async function manageUserAction(button) {
     const action = button.dataset.action;
     const username = button.closest('tr')?.querySelector('td')?.textContent || 'este usuario';
+    if (action === 'archive' || action === 'unarchive') {
+      const message = action === 'archive' ? `¿Eliminar lógicamente a ${username}? Se revocará su acceso y se conservará la auditoría. Podrás restaurarlo.` : `¿Restaurar a ${username}? La cuenta quedará desactivada hasta que se active explícitamente.`;
+      if (!window.confirm(message)) return;
+      try {
+        const response = await authFetch(`/api/v1/admin/users/${encodeURIComponent(button.dataset.userId)}/${action}`, { method: 'POST' });
+        if (!response.ok) throw new Error(await getApiError(response, 'No se pudo actualizar la cuenta.'));
+        await refreshAdminUsers();
+        setAdminFeedback('Cuenta actualizada correctamente.', 'success');
+      } catch (error) { setAdminFeedback(error.message, 'error'); }
+      return;
+    }
     if (action === 'active' && button.dataset.active === 'true' && !window.confirm(`¿Desactivar el acceso de ${username}? Podrás reactivarlo después.`)) return;
     if (action === 'role' && !window.confirm(`¿Cambiar el rol de ${username}? El nuevo permiso tendrá efecto en su próximo inicio de sesión.`)) return;
     const payload = action === 'active'
@@ -2285,7 +2571,7 @@
           const data = await res.json();
           state.csrfToken = data.csrf_token;
           state.user.username = data.username;
-          state.user.role = data.role === 'platform_admin' ? 'Platform Admin' : data.role === 'organization_owner' ? 'Organization Owner' : 'Analyst';
+          const roleNames={platform_admin:'Platform Admin',organization_owner:'Organization Owner',organization_admin:'Organization Admin',analyst:'Analyst',viewer:'Viewer'}; state.user.role = roleNames[data.role] || data.role;
           localStorage.setItem('securecode_user', JSON.stringify(state.user));
           updateUserBadge();
           closeAuthModal();
@@ -2358,7 +2644,7 @@
       const profile = await res.json();
       state.csrfToken = readCsrfCookie();
       state.user.username = profile.username;
-      state.user.role = profile.role === 'platform_admin' ? 'Platform Admin' : profile.role === 'organization_owner' ? 'Organization Owner' : 'Analyst';
+      const roleNames={platform_admin:'Platform Admin',organization_owner:'Organization Owner',organization_admin:'Organization Admin',analyst:'Analyst',viewer:'Viewer'}; state.user.role = roleNames[profile.role] || profile.role;
       state.accessRole = profile.role;
       localStorage.setItem('securecode_user', JSON.stringify(state.user));
       updateUserBadge();

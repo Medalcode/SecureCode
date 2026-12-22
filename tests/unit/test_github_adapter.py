@@ -4,7 +4,7 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
-from securecode.adapters.github import get_gh001_evidence, get_gh002_evidence
+from securecode.adapters.github import get_gh001_evidence, get_gh002_evidence, list_repository_branches
 from securecode.engine.evaluator import EvaluationStatus, evaluate_gh001
 
 
@@ -165,3 +165,54 @@ def test_github_requests_use_a_bounded_timeout(mock_urlopen):
     get_gh001_evidence("owner", "repo", "main")
 
     assert all(call.kwargs["timeout"] == 10.0 for call in mock_urlopen.call_args_list)
+
+
+def test_branch_discovery_paginates_deduplicates_and_keeps_default_first():
+    class Client:
+        def __init__(self):
+            self.paths = []
+
+        def get_json_list(self, path, headers):
+            return self.get_json(path, headers)
+
+        def get_json(self, path, headers):
+            self.paths.append(path)
+            if path == "/repos/owner/repo":
+                return 200, {"default_branch": "main"}
+            if "&page=1" in path:
+                return 200, [{"name": "feature/z"}, {"name": "main"}]  # short page ends pagination
+            raise AssertionError(path)
+
+    client = Client()
+    default_branch, branches = list_repository_branches("owner", "repo", client=client)
+    assert default_branch == "main"
+    assert branches == ["main", "feature/z"]
+    assert any("per_page=100&page=1" in path for path in client.paths)
+
+
+def test_branch_discovery_maps_github_permission_failure():
+    class Client:
+        def get_json(self, path, headers):
+            return 403, None
+
+    with pytest.raises(PermissionError):
+        list_repository_branches("owner", "repo", client=Client())
+
+
+def test_branch_discovery_reads_multiple_pages():
+    class Client:
+        def get_json_list(self, path, headers):
+            return self.get_json(path, headers)
+
+        def get_json(self, path, headers):
+            if path == "/repos/owner/repo":
+                return 200, {"default_branch": "main"}
+            if "&page=1" in path:
+                return 200, [{"name": f"branch-{i:03d}"} for i in range(100)]
+            assert "&page=2" in path
+            return 200, [{"name": "feature/extra"}, {"name": "branch-000"}]
+
+    default, branches = list_repository_branches("owner", "repo", client=Client())
+    assert default == "main"
+    assert len(branches) == 102
+    assert "feature/extra" in branches

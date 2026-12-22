@@ -14,11 +14,12 @@ def test_service_acceptance_migration_upgrades_and_downgrades_on_sqlite(tmp_path
     engine = create_engine(url)
     tables = [
         table for name, table in Base.metadata.tables.items()
-        if name not in {"service_document_acceptances", "user_sessions"}
+        if name not in {"service_document_acceptances", "user_sessions", "evidence_backup_outbox", "commercial_subscriptions", "subscription_payment_transactions"}
     ]
     Base.metadata.create_all(engine, tables=tables)
     with engine.begin() as connection:
         connection.exec_driver_sql("ALTER TABLE users DROP COLUMN pending_email_activation")
+        connection.exec_driver_sql("ALTER TABLE users DROP COLUMN deleted_at")
         connection.exec_driver_sql("ALTER TABLE evaluation_records DROP COLUMN rule_snapshot")
     engine.dispose()
 

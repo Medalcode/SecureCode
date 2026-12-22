@@ -49,7 +49,7 @@ def alembic_config(database_url: str) -> Config:
 
 
 def table_counts(database_url: str) -> dict[str, int]:
-    from postgres_backup_lib import BACKUP_TABLES, quote_identifier
+    from postgres_backup_lib import BILLING_BACKUP_TABLES, quote_identifier
     from sqlalchemy import text
 
     engine = create_engine(database_url)
@@ -57,7 +57,7 @@ def table_counts(database_url: str) -> dict[str, int]:
         with engine.connect() as connection:
             return {
                 table: int(connection.execute(text(f"SELECT COUNT(*) FROM {quote_identifier(table)}")).scalar_one())
-                for table in BACKUP_TABLES
+                for table in BILLING_BACKUP_TABLES
             }
     finally:
         engine.dispose()

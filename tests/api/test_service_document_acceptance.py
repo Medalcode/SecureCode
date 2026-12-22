@@ -1,4 +1,5 @@
 import json
+import secrets
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -33,6 +34,9 @@ from securecode.api.service_documents import (
     current_onboarding_package,
 )
 
+PWD_ANALYSTPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+PWD_OWNERPASSWORD_2026 = secrets.token_urlsafe(16) + 'Aa1!'
+
 
 @pytest.fixture
 def client_session():
@@ -52,8 +56,8 @@ def _registration_payload(organization: str, username: str, **overrides) -> dict
     payload = {
         "organization_name": organization,
         "username": username,
-        "password": "OwnerPassword#2026",
-        "password_confirmation": "OwnerPassword#2026",
+        "password": PWD_OWNERPASSWORD_2026,
+        "password_confirmation": PWD_OWNERPASSWORD_2026,
         "accepted_document_package_id": PACKAGE_ID,
         "accepted_document_package_version": PACKAGE_VERSION,
         "accepted_document_package_sha256": current_onboarding_package().sha256,
@@ -142,7 +146,7 @@ def test_registration_records_verifiable_acceptance_history(client_session):
     assert all(record.package_sha256 == package.sha256 for record in records)
 
     token = client.post("/api/v1/auth/token", data={
-        "username": "owner@audit.test", "password": "OwnerPassword#2026",
+        "username": "owner@audit.test", "password": PWD_OWNERPASSWORD_2026,
     }).json()["access_token"]
     history = client.get("/api/v1/organization/service-acceptances", headers={"Authorization": f"Bearer {token}"})
     assert history.status_code == 200
@@ -156,7 +160,7 @@ def test_acceptance_history_is_owner_only_and_tenant_isolated(client_session):
     second = client.post("/api/v1/auth/register", json=_registration_payload("Second Org", "owner@second.test"))
     assert first.status_code == second.status_code == 201
 
-    def _token(username: str, password: str = "OwnerPassword#2026") -> str:
+    def _token(username: str, password: str = PWD_OWNERPASSWORD_2026) -> str:
         return client.post("/api/v1/auth/token", data={
             "username": username, "password": password,
         }).json()["access_token"]
@@ -170,10 +174,10 @@ def test_acceptance_history_is_owner_only_and_tenant_isolated(client_session):
     assert {item["organization_id"] for item in second_history.json()} == {second.json()["organization_id"]}
 
     analyst = client.post("/api/v1/organization/members", headers=first_headers, json={
-        "username": "analyst@first.test", "password": "AnalystPassword#2026",
+        "username": "analyst@first.test", "password": PWD_ANALYSTPASSWORD_2026,
     })
     assert analyst.status_code == 201
-    analyst_headers = {"Authorization": f"Bearer {_token('analyst@first.test', 'AnalystPassword#2026')}"}
+    analyst_headers = {"Authorization": f"Bearer {_token('analyst@first.test', PWD_ANALYSTPASSWORD_2026)}"}
     assert client.get("/api/v1/organization/service-acceptances", headers=analyst_headers).status_code == 403
     assert client.post("/api/v1/organization/service-acceptances", headers=analyst_headers, json={
         "acceptance_confirmed": True,
@@ -194,7 +198,7 @@ def test_new_document_version_is_rejected_without_invalidating_existing_session(
     monkeypatch.setattr(app_module, "current_onboarding_package", lambda: future)
 
     token = client.post("/api/v1/auth/token", data={
-        "username": "owner@stable.test", "password": "OwnerPassword#2026",
+        "username": "owner@stable.test", "password": PWD_OWNERPASSWORD_2026,
     }).json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
