@@ -30,7 +30,7 @@ def test_archive_upgrade_preserves_evidence_outbox(tmp_path, monkeypatch, starti
     assert 'evidence_backup_outbox' in inspect(engine).get_table_names()
     assert 'commercial_subscriptions' in inspect(engine).get_table_names()
     with engine.connect() as connection:
-        assert connection.execute(text('select version_num from alembic_version')).scalar_one() == 'f1a2b3c4d5e6'
+        assert connection.execute(text('select version_num from alembic_version')).scalar_one() == 'b9c8d7e6f5a4'
         if starting_revision == 'e9f1a3b5c7d9':
             assert connection.execute(text('select status, attempts from evidence_backup_outbox')).one() == ('pending', 2)
     engine.dispose()

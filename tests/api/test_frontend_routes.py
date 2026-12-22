@@ -208,7 +208,7 @@ def test_authenticated_profile_is_a_single_responsive_header_component():
     assert 'class="sidebar-footer"' not in html
     assert ".header-account" in stylesheet
     assert ".header-account .user-role { display: none; }" in stylesheet
-    assert "state.user.role = profile.role" in script
+    assert "state.user.role = roleNames[profile.role] || profile.role" in script
 
 def test_analyst_password_reset_modal_replaces_prompt():
     """El restablecimiento usa un modal accesible, nunca window.prompt()."""
