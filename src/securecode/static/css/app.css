@@ -948,7 +948,11 @@ body {
 .report-summary-grid { grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); }
 .report-disclaimer { color: var(--text-muted); font-size: 13px; margin: 0 0 20px; }
 .report-table { margin-bottom: 20px; }
-.report-table h3 { padding: 18px 20px 0; font-size: 16px; color: var(--text-main); }
+.report-table h3 { padding: 18px 20px 12px; font-size: 16px; color: var(--text-main); }
+.report-table .modern-table { width: 100%; border-collapse: collapse; }
+.report-table .modern-table th,
+.report-table .modern-table td { padding: 12px 18px; text-align: left; vertical-align: middle; }
+.report-table .modern-table td:first-child { white-space: nowrap; }
 
 @media (max-width: 760px) {
   .report-hero { align-items: flex-start; flex-direction: column; }
@@ -1669,7 +1673,8 @@ body {
 
 /* Admin navigation and narrow-screen tables. */
 .main-wrapper, .content-area, .view-panel { min-width: 0; }
-.header-account { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.header-account { display: flex; align-items: center; gap: 8px; min-width: 0; flex-shrink: 0; }
+.header-account .btn-logout { flex-shrink: 0; white-space: nowrap; }
 .header-account .user-profile { border: 0; background: transparent; color: inherit; text-align: left; font: inherit; min-width: 0; }
 .header-account .user-avatar { flex-shrink: 0; }
 .header-account .user-info { min-width: 0; max-width: 190px; }
