@@ -82,7 +82,7 @@ def test_backup_restore_end_to_end_isolation(backup_verification):
     assert payload["source_table_counts"]["evidence_backup_outbox"] == 1
     assert payload["source_table_counts"]["commercial_subscriptions"] == 1
     assert payload["backup"]["alembic_head"] == "b9c8d7e6f5a4"
-    assert payload["restore"]["tables_verified"] == 19
+    assert payload["restore"]["tables_verified"] == 20
     assert payload["restore"]["foreign_keys_verified"] > 0
 
 
