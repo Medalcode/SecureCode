@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261207-detailed-reports">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261220-rf11-draft">
 </head>
 <body>
 
@@ -81,30 +81,22 @@
           <span>Mi Organización</span>
         </button>
 
-        <button class="nav-item" data-view="admin" data-title="Consola de Administración" hidden aria-hidden="true">
+        <button class="nav-item" data-view="admin" data-title="Consola de Administración" aria-expanded="false" aria-controls="adminSubmenu" hidden aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polyline points="4 17 10 11 4 5"></polyline>
             <line x1="12" y1="19" x2="20" y2="19"></line>
           </svg>
-          <span>Administración TI</span>
+          <span>Administración TI</span><span class="admin-chevron" aria-hidden="true">⌄</span>
         </button>
+        <div class="admin-submenu" id="adminSubmenu" hidden><button type="button" data-admin-target="overview">Resumen</button><button type="button" data-admin-target="finance">Finanzas</button><button type="button" data-admin-target="rules">Controles</button><button type="button" data-admin-target="users">Cuentas</button><button type="button" data-admin-target="audit">Auditoría administrativa</button></div>
       </nav>
 
       <div class="sidebar-section-title"><span>Historial de Auditoría</span><button type="button" class="history-export" id="btnExportHistory" title="Exportar historial CSV" hidden>Exportar</button></div>
+      <form id="historyFilter" class="history-filter" hidden><label>Desde<input id="historyStart" type="date"></label><label>Hasta<input id="historyEnd" type="date"></label><button type="submit">Filtrar</button><button type="button" id="historyClear">Limpiar</button><span id="historyFilterStatus" role="status"></span></form>
       <div class="history-list" id="historyList">
         <!-- Renderizado dinámicamente con JavaScript -->
       </div>
 
-      <div class="sidebar-footer">
-        <div class="user-profile" id="btnOpenLogin">
-          <div class="user-avatar" id="userAvatarInitial">?</div>
-          <div class="user-info">
-            <span class="user-name" id="userProfileName">Iniciar sesión</span>
-            <span class="user-role" id="userProfileRole">Acceso seguro requerido</span>
-          </div>
-        </div>
-        <button type="button" class="btn-logout" id="btnLogout" hidden aria-label="Cerrar sesión">Cerrar sesión</button>
-      </div>
     </aside>
 
     <!-- Contenedor Principal -->
@@ -143,6 +135,13 @@
             </svg>
             <span id="currentThemeText">Tema</span>
           </button>
+          <div class="header-account">
+            <button type="button" class="user-profile" id="btnOpenLogin">
+              <span class="user-avatar" id="userAvatarInitial">?</span>
+              <span class="user-info"><span class="user-name" id="userProfileName">Iniciar sesión</span><span class="user-role" id="userProfileRole">Acceso seguro requerido</span></span>
+            </button>
+            <button type="button" class="btn-logout" id="btnLogout" hidden aria-label="Cerrar sesión">Cerrar sesión</button>
+          </div>
         </div>
       </header>
 
@@ -186,8 +185,9 @@
 
                 <div class="input-group" id="branchInputGroup">
                   <label for="branchInput">Rama a revisar</label>
-                  <input type="text" id="branchInput" class="input-control" placeholder="main" value="main" autocomplete="off" aria-describedby="branchInputHelp">
-                  <span class="input-help" id="branchInputHelp">Solo se solicita cuando el control necesita una rama concreta.</span>
+                  <input type="text" id="branchInput" class="input-control" placeholder="main" value="main" list="branchOptions" autocomplete="off" aria-describedby="branchInputHelp">
+                  <datalist id="branchOptions"></datalist>
+                  <span class="input-help" id="branchInputHelp">Escribe o selecciona una rama. La lista se carga desde GitHub para repositorios autorizados.</span>
                 </div>
               </div>
               <details class="evaluation-disclosure"><summary>¿Qué hará SecureCode?</summary><p>Consultará únicamente la configuración observable necesaria para el control seleccionado. El resultado identifica el criterio, la evidencia encontrada y sus límites.</p></details>
@@ -505,7 +505,7 @@
                 <div class="stat-card-header"><span>Estado comercial</span><span class="banner-badge" id="billingModeBadge">—</span></div>
                 <div class="stat-value" style="font-size: 22px;" id="subscriptionChangeStatus">—</div>
                 <div class="stat-subtext" id="subscriptionChangeHelp">Cargando reglas de cambio…</div>
-                <div class="subscription-disclaimer">La suscripción es una demostración y no genera cargos. La prueba de Webpay no cambia el plan.</div>
+                <div class="subscription-disclaimer" id="subscriptionBillingDisclaimer">La suscripción de demostración no genera cargos. La prueba de Webpay no cambia el plan.</div>
               </div>
             </div>
 
@@ -643,9 +643,10 @@
           <div class="evaluator-hero" style="text-align: left; margin-bottom: 24px;"><h1>Mi Organización</h1><p>Gestiona analistas y el alcance autorizado de repositorios de tu organización.</p></div>
           <div id="organizationPanel" hidden>
             <div class="data-table-wrapper">
-              <div class="data-table-header"><div><div class="data-table-title">Equipo de análisis</div><div class="admin-helper">El propietario crea y administra únicamente cuentas Analyst de su propia organización.</div><div class="admin-helper" id="organizationAnalystQuota" aria-live="polite"></div></div><button type="button" class="btn-copy" id="btnRefreshOrganization">Actualizar</button></div>
+              <div class="data-table-header"><div><div class="data-table-title">Equipo de análisis</div><div class="admin-helper">Administra analistas y usuarios de solo lectura de tu organización.</div><div class="admin-helper" id="organizationAnalystQuota" aria-live="polite"></div></div><button type="button" class="btn-copy" id="btnRefreshOrganization">Actualizar</button></div>
               <form id="createOrganizationMemberForm" class="admin-user-form" novalidate>
-                <div class="input-group"><label for="organizationMemberUsername">Correo del analista</label><input class="input-control" id="organizationMemberUsername" type="email" maxlength="100" required></div>
+                <div class="input-group"><label for="organizationMemberUsername">Correo del integrante</label><input class="input-control" id="organizationMemberUsername" type="email" maxlength="100" required></div>
+                <div class="input-group"><label for="organizationMemberRole">Rol</label><select class="input-control" id="organizationMemberRole"><option value="analyst">Analista</option><option value="viewer">Solo lectura</option><option value="organization_admin" id="organizationAdminRoleOption">Administrador de organización</option></select></div>
 
                 <div class="input-group" id="passwordStrategyGroup">
                   <div class="password-strategy-radio">
@@ -667,7 +668,7 @@
 
 
 
-                <div class="admin-form-actions"><div class="admin-feedback" id="organizationMemberFeedback" role="status" aria-live="polite"></div><button class="btn-primary" id="btnCreateOrganizationAnalyst" type="submit">Crear Analyst</button></div>
+                <div class="admin-form-actions"><div class="admin-feedback" id="organizationMemberFeedback" role="status" aria-live="polite"></div><button class="btn-primary" id="btnCreateOrganizationAnalyst" type="submit">Crear integrante</button></div>
               </form>
               <table class="modern-table"><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="organizationMembersBody"></tbody></table>
             </div>
@@ -709,7 +710,7 @@
             <p>Monitoreo operativo, catálogo de reglas declarativas e integridad del motor.</p>
           </div>
 
-          <div class="dashboard-grid">
+          <div class="dashboard-grid" data-admin-section="overview">
             <div class="stat-card">
               <div class="stat-card-header">
                 <span>Latencia de Endpoint /health</span>
@@ -738,8 +739,29 @@
             </div>
           </div>
 
+          <div class="data-table-wrapper" id="adminFinancePanel" data-admin-section="finance" hidden>
+            <div class="data-table-header"><div><div class="data-table-title">Finanzas de plataforma</div><div class="admin-helper">Suscripciones comerciales, planes y pruebas registrados.</div></div><button type="button" class="btn-copy" id="btnExportFinance">Exportar CSV</button></div>
+            <div class="admin-account-summary" aria-label="Resumen financiero"><div><span>Ingresos confirmados</span><strong id="financeRevenue">No disponible</strong></div><div><span>Costos operativos</span><strong id="financeCosts">No disponible</strong></div><div><span>Utilidad neta</span><strong id="financeProfit">No disponible</strong></div></div>
+            <p class="admin-helper" id="financeNote"></p>
+            <form id="financeFilter" class="admin-filter-row"><label>Desde <input id="financeStart" type="date" class="input-control"></label><label>Hasta <input id="financeEnd" type="date" class="input-control"></label><button type="submit" class="btn-copy">Aplicar filtro</button></form>
+            <p class="admin-helper finance-context">El filtro usa la fecha del último cambio de plan, inicio de prueba o registro comercial (UTC). La vigencia se calcula al consultar.</p>
+            <table class="modern-table"><thead><tr><th>Tipo</th><th>Plan</th><th>Vigencia</th><th>Registros</th><th>Facturación</th></tr></thead><tbody id="financeSubscriptionsBody"></tbody></table>
+            <div class="data-table-header"><div><div class="data-table-title">Cobros previstos</div><div class="admin-helper">Un cobro previsto por registro; no se emite factura ni se cobra automáticamente. El período debe estar vigente hoy (UTC).</div></div></div>
+            <table class="modern-table"><thead><tr><th>Propietario</th><th>Plan</th><th>Monto acordado</th><th>Fecha de cobro prevista</th><th>Último día de vigencia</th></tr></thead><tbody id="commercialSubscriptionsBody"></tbody></table>
+            <form id="commercialSubscriptionForm" class="admin-filter-row">
+              <label>Propietario <select id="commercialOwner" class="input-control" required><option value="">Selecciona propietario</option></select></label>
+              <label>Plan <select id="commercialPlan" class="input-control" required><option value="pro">Pro</option><option value="premium">Premium</option></select></label>
+              <label>Monto acordado (CLP) <input id="commercialAmount" type="number" class="input-control" min="1" max="2000000000" step="1" required></label>
+              <label>Inicio <input id="commercialStart" type="date" class="input-control" required></label>
+              <label>Último día de vigencia <input id="commercialEnd" type="date" class="input-control" required></label>
+              <label>Fecha de cobro prevista <input id="commercialDue" type="date" class="input-control" required></label>
+              <button type="submit" class="btn-copy">Registrar suscripción comercial</button>
+              <p id="commercialFeedback" class="admin-helper" role="status"></p>
+            </form>
+          </div>
+
           <!-- Catálogo de Reglas -->
-          <div class="data-table-wrapper">
+          <div class="data-table-wrapper" data-admin-section="rules">
             <div class="data-table-header">
               <div class="data-table-title">Catálogo Canónico de Reglas JSON</div>
               <button type="button" class="btn-copy" id="btnSimulateAudit">
@@ -783,7 +805,7 @@
             </table>
           </div>
 
-          <div class="data-table-wrapper" id="adminUserManagement" hidden>
+          <div class="data-table-wrapper" id="adminUserManagement" data-admin-section="users" hidden>
             <div class="data-table-header"><div><div class="data-table-title">Gestión de cuentas (CRUD)</div><div class="admin-helper">Crea cuentas internas, consulta su estado, actualiza su rol o contraseña y desactiva acceso de forma recuperable. Sólo administradores autorizados pueden operar este módulo.</div></div><button type="button" class="btn-copy" id="btnRefreshUsers">Actualizar</button></div>
             <div class="admin-account-summary" aria-label="Resumen de cuentas"><div><span>Total</span><strong id="adminTotalUsers">—</strong></div><div><span>Activas</span><strong id="adminActiveUsers">—</strong></div><div><span>Administradores</span><strong id="adminAdminUsers">—</strong></div></div>
             <div class="admin-create-row">
@@ -798,10 +820,10 @@
                 <div class="admin-form-actions"><div class="admin-feedback" id="adminUserFeedback" role="status" aria-live="polite"></div><button class="btn-primary" id="btnCreateUser" type="submit">Crear cuenta</button></div>
               </form>
             </div>
-            <div class="admin-filter-row" aria-label="Filtros de usuarios"><input class="input-control" id="adminUserSearch" type="search" placeholder="Buscar por correo" autocomplete="off"><select class="input-control" id="adminRoleFilter"><option value="">Todos los roles</option><option value="platform_admin">Platform Admin</option></select><select class="input-control" id="adminStatusFilter"><option value="">Todos los estados</option><option value="active">Activos</option><option value="inactive">Desactivados</option></select><span class="admin-helper" id="adminUserCount"></span></div>
+            <div class="admin-filter-row" aria-label="Filtros de usuarios"><input class="input-control" id="adminUserSearch" type="search" placeholder="Buscar por correo" autocomplete="off"><select class="input-control" id="adminRoleFilter"><option value="">Todos los roles</option><option value="platform_admin">Platform Admin</option><option value="organization_owner">Propietario</option><option value="analyst">Analista</option></select><select class="input-control" id="adminStatusFilter"><option value="">Vigentes y desactivados</option><option value="active">Activos</option><option value="inactive">Desactivados</option><option value="archived">Eliminados</option></select><span class="admin-helper" id="adminUserCount"></span></div>
             <table class="modern-table"><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Última actividad</th><th>Acciones</th></tr></thead><tbody id="adminUsersBody"></tbody></table>
           </div>
-          <div class="data-table-wrapper" id="adminAuditTrail" hidden>
+          <div class="data-table-wrapper" id="adminAuditTrail" data-admin-section="audit" hidden>
             <div class="data-table-header"><div><div class="data-table-title">Trazabilidad administrativa</div><div class="admin-helper">Eventos de ciclo de vida de cuentas. No contiene contraseñas, tokens ni datos sensibles.</div></div></div>
             <table class="modern-table"><thead><tr><th>Fecha</th><th>Acción</th><th>Ejecutada por</th><th>Cuenta afectada</th><th>Detalle</th></tr></thead><tbody id="adminAuditBody"></tbody></table>
           </div>
@@ -910,6 +932,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261219-gh002-v3"></script>
+  <script src="/static/js/app.js?v=20261220-rf11-draft"></script>
 </body>
 </html>

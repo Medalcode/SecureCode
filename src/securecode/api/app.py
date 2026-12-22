@@ -1,6 +1,8 @@
+import csv
 import hashlib
 import html
 import ipaddress
+import io
 import json
 import logging
 import os
@@ -17,18 +19,20 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import case, func, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session, object_session
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from securecode.adapters.github import GitHubSCMProvider
+from securecode.adapters.github import GitHubSCMProvider, list_repository_branches
 from securecode.adapters.postgres.models import (
     AccountActionToken,
+    CommercialSubscription,
+    EnterpriseTrial,
     EnterpriseTrialRepository,
     EnterpriseTrialUsage,
     EvaluationRecord,
@@ -60,11 +64,15 @@ from securecode.api.dependencies import (
 from securecode.api.email_delivery import EmailDeliveryError, send_resend_email
 from securecode.api.public_site import LEGAL_CONTENT, public_page
 from securecode.api.schemas import (
+    AdminFinanceResponse,
+    AdminFinanceEntitlementRow,
+    AdminFinanceSubscriptionRow,
     EvaluationResponse,
     EvidenceResponse,
     GH001EvaluationRequest,
     RuleResponse,
     SourceResponse,
+    GitHubBranchListResponse,
 )
 from securecode.api.service_document_manifest import load_document_manifest
 from securecode.api.service_documents import ACCEPTANCE_TYPE, current_onboarding_package
@@ -87,11 +95,18 @@ from securecode.application.result_explanation import build_result_explanation
 from securecode.config import validate_environment
 from securecode.domain.roles import (
     ANALYST,
+    ORGANIZATION_ADMIN,
     ORGANIZATION_OWNER,
+    ORG_MANAGEMENT_ROLES,
+    ORG_READ_ROLES,
     PLATFORM_ADMIN,
+    VIEWER,
+    can_manage_organization,
+    can_read_organization,
     canonical_role,
     is_organization_owner,
     is_platform_admin,
+    is_read_only_org_role,
 )
 from securecode.engine.evaluator import get_rules_directory
 from securecode.models.gh001 import GH001Evidence
@@ -140,6 +155,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Strict-Transport-Security"] = "max-age=86400"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
@@ -272,7 +288,7 @@ def get_observability_metrics(_: User = Depends(require_platform_admin)):
     return get_metrics_snapshot()
 
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time as datetime_time, timedelta
 from typing import Literal
 
 from fastapi.security import OAuth2PasswordRequestForm
@@ -297,13 +313,13 @@ class Token(BaseModel):
 class BrowserSessionResponse(BaseModel):
     csrf_token: str
     username: str
-    role: Literal["platform_admin", "organization_owner", "analyst"]
+    role: Literal["platform_admin", "organization_owner", "organization_admin", "analyst", "viewer"]
 
 
 class CurrentUserResponse(BaseModel):
     username: str
     active: bool
-    role: Literal["platform_admin", "organization_owner", "analyst"]
+    role: Literal["platform_admin", "organization_owner", "organization_admin", "analyst", "viewer"]
 
 
 class OrganizationRegistrationRequest(BaseModel):
@@ -385,7 +401,8 @@ class UserResponse(BaseModel):
     id: str
     username: str
     active: bool
-    role: Literal["platform_admin", "organization_owner", "analyst"]
+    deleted_at: datetime | None = None
+    role: Literal["platform_admin", "organization_owner", "organization_admin", "analyst", "viewer"]
     created_at: datetime
     updated_at: datetime | None = None
     last_login_at: datetime | None = None
@@ -402,9 +419,10 @@ class UserAuditEventResponse(BaseModel):
 
 class OrganizationMemberCreateRequest(BaseModel):
     username: str = Field(min_length=3, max_length=100)
+    role: Literal["organization_admin", "analyst", "viewer"] = "analyst"
     password: str | None = Field(default=None, max_length=128,
-        description="Contraseña del Analyst (mínimo 12 caracteres). Ausente, nula, vacía o de sólo espacios equivale a no proporcionada: la estrategia la define generate_temp.")
-    generate_temp: bool = Field(default=False, description="Si es true, el sistema genera una contraseña temporal segura y la muestra una sola vez al Owner con aviso de copiarla y entregarla por canal seguro.")
+        description="Contrasena (minimo 12 caracteres). Ausente, nula, vacia o de solo espacios equivale a no proporcionada: la estrategia la define generate_temp.")
+    generate_temp: bool = Field(default=False, description="Si es true, el sistema genera una contrasena temporal segura y la muestra una sola vez con aviso de copiarla y entregarla por canal seguro.")
 
 
 class OrganizationMemberUpdateRequest(BaseModel):
@@ -481,10 +499,11 @@ class SubscriptionResponse(BaseModel):
     plan_id: Literal["pro", "premium"]
     started_at: datetime
     expires_at: datetime
+    status: Literal['active', 'expired', 'future']
     last_changed_at: datetime
     can_change: bool
     next_change_at: datetime
-    billing_mode: Literal["demo_non_billable"]
+    billing_mode: Literal["demo_non_billable", "commercial_billable"]
     catalog: list[dict]
 
 
@@ -733,8 +752,11 @@ def _normalise_repository(value: str) -> str:
 
 def _require_repository_authorization(session: Session, current_user: User, owner: str, repository: str) -> None:
     """Customer users require explicit repository or trial scope."""
-    if is_platform_admin(getattr(current_user, "role", None)):
+    role = canonical_role(getattr(current_user, "role", None))
+    if is_platform_admin(role):
         return
+    if role == VIEWER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Viewer role cannot execute evaluations")
     canonical = _normalise_repository(f"{owner}/{repository}")
     authorization = session.query(RepositoryAuthorization).filter(
         RepositoryAuthorization.user_id == current_user.id,
@@ -1004,13 +1026,40 @@ def _membership_for_user(session: Session, user_id: UUID) -> OrganizationMembers
     return first if isinstance(first, OrganizationMembership) or hasattr(first, "role") else None
 
 
+
+
+def require_organization_owner_dep(
+    session: Session = Depends(get_db_session),
+    current_user: User = Depends(get_current_user),
+) -> User:
+    _require_organization_owner(session, current_user)
+    return current_user
 def _require_organization_owner(session: Session, current_user: User) -> OrganizationMembership:
     """Resolve an active customer's owner membership without trusting the UI."""
     if not is_organization_owner(getattr(current_user, "role", None)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization owner role required")
     membership = _membership_for_user(session, current_user.id)
-    if membership is None or membership.role != ORGANIZATION_OWNER:
+    if membership is None or canonical_role(membership.role) != ORGANIZATION_OWNER:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization owner membership required")
+    return membership
+
+
+def _require_organization_manager(session: Session, current_user: User) -> OrganizationMembership:
+    """Allow owner or organization admin to manage org resources."""
+    if not can_manage_organization(getattr(current_user, "role", None)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization management role required")
+    membership = _membership_for_user(session, current_user.id)
+    if membership is None or canonical_role(membership.role) != canonical_role(getattr(current_user, "role", None)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization membership required")
+    return membership
+
+
+def _require_organization_reader(session: Session, current_user: User) -> OrganizationMembership:
+    if not can_read_organization(getattr(current_user, "role", None)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization role required")
+    membership = _membership_for_user(session, current_user.id)
+    if membership is None or canonical_role(membership.role) != canonical_role(getattr(current_user, "role", None)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization membership required")
     return membership
 
 
@@ -1037,15 +1086,19 @@ def _can_access_organization_user(session: Session, current_user: User, target_u
         return False
     if current_user.id == target_user_id:
         return True
-    if not is_organization_owner(getattr(current_user, "role", None)):
+    role = canonical_role(getattr(current_user, "role", None))
+    if role not in ORG_READ_ROLES:
         return False
     membership = _membership_for_user(session, current_user.id)
-    if membership is None:
+    if membership is None or canonical_role(membership.role) != role:
         return False
-    return session.query(OrganizationMembership).filter(
-        OrganizationMembership.organization_id == membership.organization_id,
-        OrganizationMembership.user_id == target_user_id,
-    ).first() is not None
+    if role in {ORGANIZATION_OWNER, ORGANIZATION_ADMIN, VIEWER}:
+        return session.query(OrganizationMembership).filter(
+            OrganizationMembership.organization_id == membership.organization_id,
+            OrganizationMembership.user_id == target_user_id,
+        ).first() is not None
+    # analyst: own records only (already handled above)
+    return False
 
 
 def _settings_response(settings: UserSettings | None) -> dict:
@@ -1091,16 +1144,33 @@ def _subscription_response(subscription: UserSubscription) -> dict:
     expires_at = _as_utc(subscription.expires_at)
     last_changed_at = _as_utc(subscription.last_changed_at)
     next_change_at = last_changed_at + _SUBSCRIPTION_PERIOD
+    now = datetime.now(UTC)
+    session = object_session(subscription)
+    commercial = bool(session and session.get(CommercialSubscription, subscription.user_id))
     return {
         "plan_id": subscription.plan_id,
         "started_at": started_at,
         "expires_at": expires_at,
+        "status": 'future' if started_at > now else 'expired' if expires_at <= now else 'active',
         "last_changed_at": last_changed_at,
-        "can_change": datetime.now(UTC) >= next_change_at,
+        "can_change": not commercial and datetime.now(UTC) >= next_change_at,
         "next_change_at": next_change_at,
-        "billing_mode": "demo_non_billable",
+        "billing_mode": "commercial_billable" if commercial else "demo_non_billable",
         "catalog": list(_PLAN_CATALOG.values()),
     }
+
+
+def _organization_owner_user(session: Session, organization: Organization) -> User:
+    row = (
+        session.query(User)
+        .join(OrganizationMembership, OrganizationMembership.user_id == User.id)
+        .filter(OrganizationMembership.organization_id == organization.id, OrganizationMembership.role == ORGANIZATION_OWNER)
+        .order_by(OrganizationMembership.created_at.asc())
+        .first()
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Organization owner not found")
+    return row
 
 
 def _organization_analyst_entitlement(
@@ -1109,18 +1179,13 @@ def _organization_analyst_entitlement(
     owner: User,
     organization: Organization,
 ) -> tuple[int, int, str]:
-    """Resolve active Analyst seats from the owner's plan or active trial.
-
-    A technical Enterprise Trial deliberately permits one Analyst only. Normal
-    subscriptions use the catalogued seat count. Enterprise contractual seats
-    must be modelled as an organization entitlement before that plan is sold;
-    they are not inferred or treated as unlimited here.
-    """
-    trial = get_active_trial_for_user(session, owner.id)
+    """Resolve active Analyst seats from the owner's plan or active trial."""
+    owner_user = owner if canonical_role(getattr(owner, "role", None)) == ORGANIZATION_OWNER else _organization_owner_user(session, organization)
+    trial = get_active_trial_for_user(session, owner_user.id)
     if trial is not None and trial.organization_id == organization.id:
         limit, source = 1, "Enterprise Trial"
     else:
-        subscription = _ensure_subscription(session, owner.id)
+        subscription = _ensure_subscription(session, owner_user.id)
         plan = _PLAN_CATALOG.get(subscription.plan_id, _PLAN_CATALOG["pro"])
         limit, source = int(plan["analyst_limit"]), str(plan["name"])
 
@@ -1156,11 +1221,12 @@ def _period_start_utc(now: datetime | None = None) -> datetime:
 
 def _finops_response(session: Session, current_user: User, settings: UserFinOpsSettings) -> dict:
     query = session.query(EvaluationRecord)
-    if is_platform_admin(getattr(current_user, "role", None)):
+    role = canonical_role(getattr(current_user, "role", None))
+    if is_platform_admin(role):
         scope = "platform"
-    elif is_organization_owner(getattr(current_user, "role", None)):
+    elif role in {ORGANIZATION_OWNER, ORGANIZATION_ADMIN, VIEWER}:
         membership = _membership_for_user(session, current_user.id)
-        if membership is None:
+        if membership is None or canonical_role(membership.role) != role:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization membership required")
         member_ids = [member_id for (member_id,) in session.query(OrganizationMembership.user_id).filter(
             OrganizationMembership.organization_id == membership.organization_id
@@ -1193,7 +1259,10 @@ def management_report(
     never fabricates billing, availability, or operational metrics that have
     not been integrated with their source systems.
     """
-    membership = _require_organization_owner(session, current_user)
+    role = canonical_role(getattr(current_user, "role", None))
+    if role != ORGANIZATION_OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization role required")
+    membership = _require_organization_manager(session, current_user)
     organization = session.query(Organization).filter(Organization.id == membership.organization_id).first()
     if organization is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization membership required")
@@ -1275,7 +1344,7 @@ def management_report(
             "plan_id": subscription.plan_id,
             "plan_name": plan["name"],
             "expires_at": subscription.expires_at,
-            "billing_mode": "demo_non_billable",
+            "billing_mode": "commercial_billable" if session.get(CommercialSubscription, current_user.id) else "demo_non_billable",
         },
         "finops_preferences": {
             "budget_clp": finops.budget_clp,
@@ -1635,7 +1704,7 @@ def resend_email_verification(request: PasswordRecoveryRequest, http_request: Re
 def confirm_email_verification(request: EmailTokenRequest, http_request: Request, session: Session = Depends(get_db_session)):
     _enforce_public_action_limit(session, http_request, "email-confirm")
     user = _consume_account_action_token(session, request.token, _EMAIL_VERIFICATION)
-    if not user.pending_email_activation:
+    if not user.pending_email_activation or user.deleted_at is not None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="El enlace es inválido, expiró o ya fue utilizado")
     now = datetime.now(UTC)
     user.email_verified_at = now
@@ -1686,7 +1755,9 @@ def list_organization_members(
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
-    membership = _require_organization_owner(session, current_user)
+    if canonical_role(getattr(current_user, "role", None)) not in {ORGANIZATION_OWNER, ORGANIZATION_ADMIN}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization management/read role required")
+    membership = _require_organization_manager(session, current_user)
     _, organization = _organization_response(session, membership)
     users = (
         session.query(User)
@@ -1703,8 +1774,8 @@ def get_organization_analyst_entitlements(
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Show the Owner the seat limit that is enforced on Analyst creation."""
-    membership = _require_organization_owner(session, current_user)
+    """Show org managers the seat limit that is enforced on Analyst creation."""
+    membership = _require_organization_manager(session, current_user)
     _, organization = _organization_response(session, membership)
     limit, active, source = _organization_analyst_entitlement(
         session, owner=current_user, organization=organization,
@@ -1723,9 +1794,14 @@ def create_organization_member(
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Let a customer owner provision an analyst without platform privileges."""
-    membership = _require_organization_owner(session, current_user)
+    """Provision an organization member without platform privileges."""
+    membership = _require_organization_manager(session, current_user)
     _, organization = _organization_response(session, membership)
+    requested_role = canonical_role(request.role)
+    if requested_role not in {ORGANIZATION_ADMIN, ANALYST, VIEWER}:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Role not allowed for organization members")
+    if requested_role == ORGANIZATION_ADMIN and not is_organization_owner(getattr(current_user, "role", None)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization owner can create organization admins")
     # Lock the organization while counting seats. This prevents two concurrent
     # requests from both observing the final available Analyst seat.
     organization = session.query(Organization).filter(Organization.id == organization.id).with_for_update().one()
@@ -1767,31 +1843,29 @@ def create_organization_member(
     limit, active, source = _organization_analyst_entitlement(
         session, owner=current_user, organization=organization,
     )
-    if active >= limit:
+    if requested_role == ANALYST and active >= limit:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Límite de Analyst alcanzado para el plan {source} ({active}/{limit}). Desactiva un Analyst o cambia de plan.",
         )
     now = datetime.now(UTC)
-    analyst = User(
+    member = User(
         id=uuid4(), username=username, password_hash=hash_password(password_to_use),  # type: ignore[arg-type]
         active=True,
-        role=ANALYST, created_at=now, updated_at=now,
+        role=requested_role, created_at=now, updated_at=now,
     )
-    analyst_membership = OrganizationMembership(
-        id=uuid4(), organization_id=organization.id, user_id=analyst.id,
-        role=ANALYST, created_at=now,
+    member_membership = OrganizationMembership(
+        id=uuid4(), organization_id=organization.id, user_id=member.id,
+        role=requested_role, created_at=now,
     )
-    # As with public registration, persist the analyst before the membership
-    # row so PostgreSQL can satisfy organization_memberships.user_id_fkey.
-    session.add(analyst)
+    session.add(member)
     session.flush()
-    session.add(analyst_membership)
-    _record_user_audit(session, current_user.id, analyst.id, "organization_analyst_created", {
-        "organization_id": str(organization.id), "role": ANALYST,
+    session.add(member_membership)
+    _record_user_audit(session, current_user.id, member.id, "organization_member_created", {
+        "organization_id": str(organization.id), "role": requested_role,
     })
     session.commit()
-    response = _organization_member_response(analyst, organization)
+    response = _organization_member_response(member, organization)
     if generate_temp_flag and temp_password is not None:
         response["temporary_password"] = temp_password
     return response
@@ -1804,16 +1878,26 @@ def update_organization_member(
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
-    membership = _require_organization_owner(session, current_user)
+    membership = _require_organization_manager(session, current_user)
     _, organization = _organization_response(session, membership)
     target_membership = session.query(OrganizationMembership).filter(
         OrganizationMembership.organization_id == organization.id,
         OrganizationMembership.user_id == user_id,
-        OrganizationMembership.role == ANALYST,
     ).first()
     target = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
     if target_membership is None or target is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analyst not found in this organization")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization member not found")
+    if target.deleted_at is not None:
+        raise HTTPException(status_code=409, detail='Restore archived account before modifying it')
+    target_role = canonical_role(getattr(target, "role", None))
+    if canonical_role(target_membership.role) != target_role:
+        raise HTTPException(status_code=409, detail="La cuenta tiene roles inconsistentes; requiere revisión administrativa")
+    if target_role not in {ORGANIZATION_ADMIN, ANALYST, VIEWER}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Target member cannot be modified by this endpoint")
+    if target_role == ORGANIZATION_ADMIN and not is_organization_owner(getattr(current_user, "role", None)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only organization owner can modify organization admins")
+    if target.id == current_user.id and request.active is False:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot remove your own access")
     changes: dict[str, object] = {}
     # --- Password resolution path for reset ---
     # XOR: exactamente una de password o generate_temp (si active no cambia).
@@ -1842,6 +1926,12 @@ def update_organization_member(
         _temp_password_store = new_password
     # If neither password nor generate_temp: only active change is allowed below
 
+    # Enforce the same Analyst seat limit when reactivating an account.
+    if request.active is True and not target.active and target_role == ANALYST:
+        organization = session.query(Organization).filter(Organization.id == organization.id).with_for_update().one()
+        limit, active, source = _organization_analyst_entitlement(session, owner=current_user, organization=organization)
+        if active >= limit:
+            raise HTTPException(status_code=409, detail=f"Límite de Analyst alcanzado para el plan {source} ({active}/{limit}).")
     # --- Active state change ---
     if request.active is not None and target.active != request.active:
         changes["active"] = {"from": target.active, "to": request.active}
@@ -1910,6 +2000,8 @@ def update_client_settings(
     current_user: User = Depends(get_current_user),
 ):
     """Persist user preferences without exposing integration credentials or changing canonical rules."""
+    if canonical_role(getattr(current_user, 'role', None)) == VIEWER:
+        raise HTTPException(status_code=403, detail='La cuenta de solo lectura no puede modificar configuraciones')
     incoming = request.model_dump(exclude_unset=True)
     if not incoming:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="No se recibió ninguna preferencia para actualizar")
@@ -1960,7 +2052,12 @@ def get_subscription(
     current_user: User = Depends(get_current_user),
 ):
     """Return the current organization's 30-day demo subscription."""
-    _require_organization_owner(session, current_user)
+    role = canonical_role(getattr(current_user, "role", None))
+    if role != ORGANIZATION_OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization role required")
+    membership = _membership_for_user(session, current_user.id)
+    if membership is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization membership required")
     return _subscription_response(_ensure_subscription(session, current_user.id))
 
 
@@ -1974,7 +2071,10 @@ def change_subscription(
     _require_organization_owner(session, current_user)
     if not request.confirmation:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Debes confirmar el cambio de plan")
+    session.query(User).filter(User.id == current_user.id).with_for_update().one()
     subscription = _ensure_subscription(session, current_user.id)
+    if session.get(CommercialSubscription, current_user.id):
+        raise HTTPException(status_code=409, detail="Commercial subscriptions are managed by platform administration")
     if request.plan_id == subscription.plan_id:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="El plan seleccionado ya está activo")
     now = datetime.now(UTC)
@@ -2009,7 +2109,12 @@ def subscription_history(
     current_user: User = Depends(get_current_user),
 ):
     """List the organization owner's confirmed subscription lifecycle events."""
-    _require_organization_owner(session, current_user)
+    role = canonical_role(getattr(current_user, "role", None))
+    if role != ORGANIZATION_OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization role required")
+    membership = _membership_for_user(session, current_user.id)
+    if membership is None:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization membership required")
     events = (
         session.query(SubscriptionEvent)
         .filter(SubscriptionEvent.user_id == current_user.id)
@@ -2031,7 +2136,10 @@ def get_finops(
     current_user: User = Depends(get_current_user),
 ):
     """Return measurable organization consumption and non-billable preferences."""
-    _require_organization_owner(session, current_user)
+    role = canonical_role(getattr(current_user, "role", None))
+    if role != ORGANIZATION_OWNER:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization role required")
+    membership = _require_organization_manager(session, current_user)
     settings = _ensure_finops_settings(session, current_user.id)
     return _finops_response(session, current_user, settings)
 
@@ -2040,10 +2148,8 @@ def get_finops(
 def update_finops(
     request: FinOpsSettingsUpdateRequest,
     session: Session = Depends(get_db_session),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_organization_owner_dep),
 ):
-    """Persist organization alert preferences; never imply Cloud Billing connectivity."""
-    _require_organization_owner(session, current_user)
     settings = _ensure_finops_settings(session, current_user.id)
     changes: dict[str, object] = {}
     for field, value in request.model_dump().items():
@@ -2065,7 +2171,7 @@ def get_enterprise_trial(
     current_user: User = Depends(get_current_user),
 ):
     """Expose only the caller's non-billable, one-time Enterprise Trial state."""
-    if getattr(current_user, "role", None) not in {ORGANIZATION_OWNER, ANALYST}:
+    if canonical_role(getattr(current_user, "role", None)) not in {ORGANIZATION_OWNER, ORGANIZATION_ADMIN, ANALYST}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Customer role required")
     return _trial_response(session, current_user)
 
@@ -2193,6 +2299,7 @@ def _user_response(user: User) -> dict:
         "id": str(user.id),
         "username": user.username,
         "active": user.active,
+        "deleted_at": getattr(user, "deleted_at", None),
         "role": canonical_role(getattr(user, "role", ANALYST)),
         "created_at": user.created_at,
         "updated_at": getattr(user, "updated_at", user.created_at),
@@ -2240,14 +2347,21 @@ def update_user(
     session: Session = Depends(get_db_session),
     current_admin: User = Depends(require_platform_admin),
 ):
+    if request.active is False:
+        session.query(User).filter(User.role.in_([PLATFORM_ADMIN, 'admin']), User.active.is_(True)).order_by(User.id).with_for_update().all()
+        session.refresh(current_admin)
+        if not current_admin.active or current_admin.deleted_at is not None or not is_platform_admin(current_admin.role):
+            raise HTTPException(status_code=403, detail='Platform administrator role required')
     user = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
     if user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.deleted_at is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Restore archived account before modifying it")
     if str(user.id) == str(current_admin.id) and request.active is False:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Administrators cannot remove their own access")
-    removes_admin_access = user.role == PLATFORM_ADMIN and user.active and request.active is False
+    removes_admin_access = is_platform_admin(user.role) and user.active and request.active is False
     if removes_admin_access:
-        active_admins = session.query(User).filter(User.role == PLATFORM_ADMIN, User.active.is_(True)).count()
+        active_admins = session.query(User).filter(User.role.in_([PLATFORM_ADMIN, 'admin']), User.active.is_(True)).count()
         if active_admins <= 1:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Debe existir al menos un administrador activo")
     changes: dict[str, object] = {}
@@ -2278,6 +2392,51 @@ def update_user(
     return _user_response(user)
 
 
+@app.post('/api/v1/admin/users/{user_id}/archive', response_model=UserResponse)
+def archive_user(user_id: UUID, session: Session = Depends(get_db_session), current_admin: User = Depends(require_platform_admin)):
+    """Archive an account, revoke credentials, and retain its audit references."""
+    session.query(User).filter(User.role.in_([PLATFORM_ADMIN, 'admin']), User.active.is_(True)).order_by(User.id).with_for_update().all()
+    session.refresh(current_admin)
+    if not current_admin.active or current_admin.deleted_at is not None or not is_platform_admin(current_admin.role):
+        raise HTTPException(status_code=403, detail='Platform administrator role required')
+    user = session.query(User).filter(User.id == user_id).with_for_update().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail='User not found')
+    if user.id == current_admin.id:
+        raise HTTPException(status_code=400, detail='Cannot archive your own account')
+    if is_organization_owner(user.role):
+        raise HTTPException(status_code=409, detail='Transfer organization ownership before archiving this account')
+    if user.deleted_at is not None:
+        raise HTTPException(status_code=409, detail='Account is already archived')
+    if is_platform_admin(user.role) and user.active and session.query(User).filter(User.role.in_([PLATFORM_ADMIN, 'admin']), User.active.is_(True)).count() <= 1:
+        raise HTTPException(status_code=400, detail='At least one active platform administrator is required')
+    user.active = False
+    user.deleted_at = user.updated_at = datetime.now(UTC)
+    user.pending_email_activation = False
+    _revoke_user_sessions(session, user.id, 'account_archived')
+    _invalidate_account_action_tokens(session, user.id)
+    _record_user_audit(session, current_admin.id, user.id, 'account_archived', {})
+    session.commit()
+    session.refresh(user)
+    return _user_response(user)
+
+
+@app.post('/api/v1/admin/users/{user_id}/unarchive', response_model=UserResponse)
+def unarchive_user(user_id: UUID, session: Session = Depends(get_db_session), current_admin: User = Depends(require_platform_admin)):
+    user = session.query(User).filter(User.id == user_id).with_for_update().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail='User not found')
+    if user.deleted_at is None:
+        raise HTTPException(status_code=409, detail='Account is not archived')
+    user.deleted_at = None
+    user.active = False
+    user.updated_at = datetime.now(UTC)
+    _record_user_audit(session, current_admin.id, user.id, 'account_unarchived', {'active': False})
+    session.commit()
+    session.refresh(user)
+    return _user_response(user)
+
+
 class ActivationRecoveryRequest(BaseModel):
     confirmation: bool
 
@@ -2295,7 +2454,7 @@ def restore_email_activation(
     user = session.query(User).filter(User.id == user_id).with_for_update().populate_existing().first()
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
-    if user.active or user.email_verified_at is not None or user.pending_email_activation:
+    if user.deleted_at is not None or user.active or user.email_verified_at is not None or user.pending_email_activation:
         raise HTTPException(status_code=409, detail="La cuenta no es elegible para recuperar la activación")
     _invalidate_account_action_tokens(session, user.id)
     user.pending_email_activation = True
@@ -2405,15 +2564,19 @@ def update_repository_authorization(
     return _repository_authorization_response(authorization, user.username if user else None)
 
 
-def _organization_analyst(session: Session, organization_id: UUID, user_id: UUID) -> User:
+def _organization_member_for_repo_auth(session: Session, organization_id: UUID, user_id: UUID) -> User:
     membership = session.query(OrganizationMembership).filter(
         OrganizationMembership.organization_id == organization_id,
         OrganizationMembership.user_id == user_id,
-        OrganizationMembership.role == ANALYST,
     ).first()
-    user = session.query(User).filter(User.id == user_id, User.role == ANALYST).first()
+    user = session.query(User).filter(User.id == user_id).first()
     if membership is None or user is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analyst not found in this organization")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found in this organization")
+    role = canonical_role(getattr(user, "role", None))
+    if canonical_role(membership.role) != role:
+        raise HTTPException(status_code=409, detail="La cuenta tiene roles inconsistentes; requiere revisión administrativa")
+    if role not in {ORGANIZATION_ADMIN, ANALYST, VIEWER}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Repository authorizations apply to organization members only")
     return user
 
 
@@ -2422,10 +2585,12 @@ def list_organization_repository_authorizations(
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
-    membership = _require_organization_owner(session, current_user)
-    member_ids = [member_id for (member_id,) in session.query(OrganizationMembership.user_id).filter(
+    if canonical_role(getattr(current_user, "role", None)) not in {ORGANIZATION_OWNER, ORGANIZATION_ADMIN}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization management/read role required")
+    membership = _require_organization_manager(session, current_user)
+    member_ids = [member_id for (member_id,) in session.query(OrganizationMembership.user_id).join(User, User.id == OrganizationMembership.user_id).filter(
         OrganizationMembership.organization_id == membership.organization_id,
-        OrganizationMembership.role == ANALYST,
+        User.role.in_([ORGANIZATION_ADMIN, ANALYST, VIEWER]),
     ).all()]
     authorizations = session.query(RepositoryAuthorization).filter(
         RepositoryAuthorization.user_id.in_(member_ids)
@@ -2441,8 +2606,10 @@ def create_organization_repository_authorization(
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
-    membership = _require_organization_owner(session, current_user)
-    target_user = _organization_analyst(session, membership.organization_id, request.user_id)
+    membership = _require_organization_manager(session, current_user)
+    target_user = _organization_member_for_repo_auth(session, membership.organization_id, request.user_id)
+    if canonical_role(current_user.role) == ORGANIZATION_ADMIN and canonical_role(target_user.role) != ANALYST:
+        raise HTTPException(status_code=403, detail="El administrador solo gestiona repositorios de analistas")
     repository = _normalise_repository(request.repository)
     authorization = session.query(RepositoryAuthorization).filter(
         RepositoryAuthorization.user_id == target_user.id,
@@ -2475,11 +2642,13 @@ def update_organization_repository_authorization(
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
-    membership = _require_organization_owner(session, current_user)
+    membership = _require_organization_manager(session, current_user)
     authorization = session.query(RepositoryAuthorization).filter(RepositoryAuthorization.id == authorization_id).first()
     if authorization is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Repository authorization not found")
-    target_user = _organization_analyst(session, membership.organization_id, authorization.user_id)
+    target_user = _organization_member_for_repo_auth(session, membership.organization_id, authorization.user_id)
+    if canonical_role(current_user.role) == ORGANIZATION_ADMIN and canonical_role(target_user.role) != ANALYST:
+        raise HTTPException(status_code=403, detail="El administrador solo gestiona repositorios de analistas")
     if authorization.active == request.active:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="No se recibió ningún cambio para aplicar")
     authorization.active = request.active
@@ -2495,19 +2664,32 @@ def update_organization_repository_authorization(
 @app.get("/api/v1/evaluations/history")
 def evaluation_history(
     limit: int = Query(default=50, ge=1, le=100),
+    start: datetime | None = None,
+    end: datetime | None = None,
     session: Session = Depends(get_db_session),
     current_user: User = Depends(get_current_user),
 ):
     """Return immutable evaluation metadata within the caller's authorized scope."""
+    if (start and start.utcoffset() is None) or (end and end.utcoffset() is None):
+        raise HTTPException(status_code=422, detail="Timezone required")
+    if start and end and start >= end:
+        raise HTTPException(status_code=422, detail="Invalid date range")
     query = session.query(EvaluationRecord)
-    if is_organization_owner(getattr(current_user, "role", None)):
-        membership = _require_organization_owner(session, current_user)
+    role = canonical_role(getattr(current_user, "role", None))
+    if role in {ORGANIZATION_OWNER, ORGANIZATION_ADMIN, VIEWER}:
+        membership = _membership_for_user(session, current_user.id)
+        if membership is None or canonical_role(membership.role) != role:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Organization membership required")
         member_ids = [member_id for (member_id,) in session.query(OrganizationMembership.user_id).filter(
             OrganizationMembership.organization_id == membership.organization_id
         ).all()]
         query = query.filter(EvaluationRecord.requested_by_user_id.in_(member_ids))
-    elif not is_platform_admin(getattr(current_user, "role", None)):
+    elif not is_platform_admin(role):
         query = query.filter(EvaluationRecord.requested_by_user_id == current_user.id)
+    if start:
+        query = query.filter(EvaluationRecord.evaluated_at >= start)
+    if end:
+        query = query.filter(EvaluationRecord.evaluated_at < end)
     records = query.order_by(EvaluationRecord.evaluated_at.desc()).limit(limit).all()
     return {
         "evaluations": [
@@ -2810,6 +2992,168 @@ def evaluate_gh001_endpoint(
 def PostgresEvaluationRepository_Dependency_Wrapper(session: Session) -> EvaluationRepository:
     from securecode.adapters.postgres.repository import PostgresEvaluationRepository
     return PostgresEvaluationRepository(session)
+
+
+@app.get("/api/v1/github/repositories/{owner}/{repository}/branches", response_model=GitHubBranchListResponse)
+def get_github_repository_branches(
+    owner: str,
+    repository: str,
+    github_token: str = Depends(get_github_token),
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_db_session),
+):
+    """Discover branches for an already-authorized repository.
+
+    GH-002 deliberately does not consume this selected value: its contract
+    continues to resolve and evaluate GitHub's default branch itself.
+    """
+    _require_repository_authorization(session, current_user, owner, repository)
+    try:
+        default_branch, branches = list_repository_branches(owner, repository, github_token)
+    except PermissionError as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except LookupError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="GitHub branch discovery is unavailable") from error
+    return GitHubBranchListResponse(default_branch=default_branch, branches=branches)
+
+
+class CommercialSubscriptionRequest(BaseModel):
+    user_id: UUID
+    plan_id: Literal['pro', 'premium']
+    amount_clp: int = Field(gt=0, le=2_000_000_000, strict=True)
+    starts_on: date
+    ends_on: date
+    next_due_on: date
+
+
+@app.post('/api/v1/admin/commercial-subscriptions', status_code=201)
+def create_commercial_subscription(request: CommercialSubscriptionRequest,
+                                   session: Session = Depends(get_db_session),
+                                   admin: User = Depends(require_platform_admin)):
+    if request.ends_on == date.max or request.ends_on < request.starts_on or not request.starts_on <= request.next_due_on <= request.ends_on:
+        raise HTTPException(status_code=422, detail='La fecha de cobro debe estar dentro del período de vigencia')
+    if not request.starts_on <= datetime.now(UTC).date() <= request.ends_on:
+        raise HTTPException(status_code=422, detail='El período comercial debe estar vigente hoy (UTC)')
+    # Lock the owner row to serialize simultaneous commercial registrations.
+    owner = session.query(User).filter(User.id == request.user_id).with_for_update().first()
+    if not owner or not owner.active or owner.deleted_at or not is_organization_owner(owner.role):
+        raise HTTPException(status_code=422, detail='Se requiere un propietario activo')
+    membership = _membership_for_user(session, owner.id)
+    if not membership or membership.role != ORGANIZATION_OWNER or not session.get(Organization, membership.organization_id):
+        raise HTTPException(status_code=422, detail='El propietario debe pertenecer a una organización')
+    if session.get(CommercialSubscription, owner.id):
+        raise HTTPException(status_code=409, detail='El propietario ya tiene una suscripción comercial registrada')
+    now = datetime.now(UTC)
+    subscription = _ensure_subscription(session, owner.id)
+    previous_plan = subscription.plan_id
+    subscription.plan_id = request.plan_id
+    subscription.started_at = datetime.combine(request.starts_on, datetime_time.min, tzinfo=UTC)
+    subscription.expires_at = datetime.combine(request.ends_on + timedelta(days=1), datetime_time.min, tzinfo=UTC)
+    subscription.last_changed_at = now
+    commercial = CommercialSubscription(**request.model_dump(), created_at=now, created_by=admin.id)
+    session.add(commercial)
+    session.add(SubscriptionEvent(id=uuid4(), user_id=owner.id, previous_plan_id=previous_plan,
+                                  new_plan_id=request.plan_id, occurred_at=now,
+                                  effective_from=subscription.started_at, effective_until=subscription.expires_at,
+                                  event_type='commercial_registered'))
+    _record_user_audit(session, admin.id, owner.id, 'commercial_subscription_registered',
+                       {'plan_id': request.plan_id, 'amount_clp': request.amount_clp,
+                        'starts_on': request.starts_on.isoformat(), 'ends_on': request.ends_on.isoformat(),
+                        'next_due_on': request.next_due_on.isoformat()})
+    try:
+        session.commit()
+    except IntegrityError as error:
+        session.rollback()
+        raise HTTPException(status_code=409, detail='No fue posible registrar la suscripción; revisa si ya existe') from error
+    return {'user_id': str(owner.id), 'billing_status': 'billable'}
+
+
+def _admin_finance_snapshot(session: Session, period_start: date | None, period_end: date | None) -> AdminFinanceResponse:
+    """Expose only facts stored by SecureCode; it has no production ledger."""
+    if period_start and period_end and period_start > period_end:
+        raise HTTPException(status_code=422, detail="Invalid date range")
+    if period_end == date.max:
+        raise HTTPException(status_code=422, detail="End date exceeds supported range")
+    now = datetime.now(UTC)
+    subscription_state = case((UserSubscription.started_at > now, 'future'), (UserSubscription.expires_at <= now, 'expired'), else_='active')
+    trial_state = case((EnterpriseTrial.starts_at > now, 'future'), (EnterpriseTrial.expires_at <= now, 'expired'), else_='active')
+    billing_state = case((CommercialSubscription.user_id.is_not(None), 'billable'), else_='non_billable')
+    query = session.query(UserSubscription.plan_id, subscription_state.label('record_state'), billing_state.label('billing_state'), func.count(UserSubscription.user_id)).outerjoin(CommercialSubscription, CommercialSubscription.user_id == UserSubscription.user_id)
+    trial_query = session.query(trial_state.label('record_state'), func.count(EnterpriseTrial.id))
+    # Dates refer to the last plan change or trial start, not revenue or activity.
+    if period_start:
+        lower = datetime.combine(period_start, datetime_time.min, tzinfo=UTC)
+        query = query.filter(UserSubscription.last_changed_at >= lower)
+        trial_query = trial_query.filter(EnterpriseTrial.starts_at >= lower)
+    if period_end:
+        upper = datetime.combine(period_end + timedelta(days=1), datetime_time.min, tzinfo=UTC)
+        query = query.filter(UserSubscription.last_changed_at < upper)
+        trial_query = trial_query.filter(EnterpriseTrial.starts_at < upper)
+    rows = query.group_by(UserSubscription.plan_id, subscription_state, billing_state).order_by(UserSubscription.plan_id, subscription_state, billing_state).all()
+    trials = trial_query.group_by(trial_state).order_by(trial_state).all()
+    subscriptions = [
+        AdminFinanceSubscriptionRow(plan_id=plan_id, active_subscriptions=count)
+        for plan_id, record_state, billing, count in rows if record_state == 'active' and billing == 'non_billable'
+    ]
+    summary = [AdminFinanceEntitlementRow(record_type='subscription', plan_id=plan_id, status=record_state, count=count, billing_status=billing) for plan_id, record_state, billing, count in rows]
+    summary.extend(AdminFinanceEntitlementRow(record_type='trial', plan_id='enterprise_trial', status=record_state, count=count) for record_state, count in trials)
+    commercial_query = session.query(CommercialSubscription, User.username).join(User, User.id == CommercialSubscription.user_id)
+    if period_start:
+        commercial_query = commercial_query.filter(CommercialSubscription.created_at >= lower)
+    if period_end:
+        commercial_query = commercial_query.filter(CommercialSubscription.created_at < upper)
+    commercial_rows = [{'user_id': str(item.user_id), 'username': username, 'plan_id': item.plan_id,
+                        'amount_clp': item.amount_clp, 'starts_on': item.starts_on.isoformat(),
+                        'ends_on': item.ends_on.isoformat(), 'next_due_on': item.next_due_on.isoformat()}
+                       for item, username in commercial_query.order_by(CommercialSubscription.next_due_on).all()]
+    return AdminFinanceResponse(
+        period_start=period_start.isoformat() if period_start else None,
+        period_end=period_end.isoformat() if period_end else None,
+        active_non_billable_subscriptions=sum(row.active_subscriptions for row in subscriptions),
+        subscriptions_by_plan=subscriptions,
+        entitlement_summary=summary,
+        commercial_subscriptions=commercial_rows,
+        as_of=now.isoformat(),
+        note=("Sin fuente conectada de cobros o costos. Los compromisos comerciales son cobros previstos, "
+              "no facturas ni ingresos recibidos. Las pruebas y planes de demostración no son facturables."),
+    )
+
+
+@app.get("/api/v1/admin/finance", response_model=AdminFinanceResponse)
+def get_admin_finance(
+    response: Response,
+    period_start: date | None = None,
+    period_end: date | None = None,
+    session: Session = Depends(get_db_session),
+    _: User = Depends(require_platform_admin),
+):
+    response.headers['Cache-Control'] = 'no-store'
+    return _admin_finance_snapshot(session, period_start, period_end)
+
+
+@app.get("/api/v1/admin/finance/export", response_class=PlainTextResponse)
+def export_admin_finance_csv(
+    period_start: date | None = None,
+    period_end: date | None = None,
+    session: Session = Depends(get_db_session),
+    _: User = Depends(require_platform_admin),
+):
+    snapshot = _admin_finance_snapshot(session, period_start, period_end)
+    output = io.StringIO(newline='')
+    writer = csv.writer(output)
+    writer.writerow(['record_type', 'plan_id', 'status', 'count', 'billing_status', 'as_of_utc', 'owner', 'amount_clp', 'next_due_on'])
+    for row in snapshot.entitlement_summary:
+        safe_plan = "'" + row.plan_id if row.plan_id.lstrip().startswith(('=', '+', '-', '@')) else row.plan_id
+        writer.writerow([row.record_type, safe_plan, row.status, row.count, row.billing_status, snapshot.as_of, '', '', ''])
+    for item in snapshot.commercial_subscriptions:
+        owner = item['username']
+        if owner.lstrip().startswith(('=', '+', '-', '@')):
+            owner = "'" + owner
+        writer.writerow(['commercial_commitment', item['plan_id'], 'scheduled_not_paid', '', 'billable', snapshot.as_of,
+                         owner, item['amount_clp'], item['next_due_on']])
+    return PlainTextResponse(output.getvalue(), media_type="text/csv", headers={"Content-Disposition": "attachment; filename=securecode-finance.csv", "Cache-Control": "no-store"})
 
 from securecode.api.schemas import (
     GH002EvaluationRequest,

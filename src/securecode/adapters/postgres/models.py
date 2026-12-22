@@ -1,12 +1,15 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import UUID
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     UniqueConstraint,
 )
@@ -26,6 +29,7 @@ class User(Base):
     username: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Roles are deliberately small and explicit. Authorization decisions never
     # depend on client-supplied labels.
     role: Mapped[str] = mapped_column(String(32), nullable=False, default=ANALYST, server_default=ANALYST)
@@ -193,6 +197,26 @@ class UserSubscription(Base):
     last_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class CommercialSubscription(Base):
+    """Explicit contractual commitment, never evidence of payment."""
+    __tablename__ = "commercial_subscriptions"
+    __table_args__ = (
+        CheckConstraint('amount_clp > 0', name='ck_commercial_amount_positive'),
+        CheckConstraint('ends_on >= starts_on', name='ck_commercial_period'),
+        CheckConstraint('next_due_on >= starts_on AND next_due_on <= ends_on', name='ck_commercial_due_date'),
+        CheckConstraint("plan_id IN ('pro', 'premium')", name='ck_commercial_plan'),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
+    plan_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount_clp: Mapped[int] = mapped_column(Integer, nullable=False)
+    starts_on: Mapped[date] = mapped_column(Date, nullable=False)
+    ends_on: Mapped[date] = mapped_column(Date, nullable=False)
+    next_due_on: Mapped[date] = mapped_column(Date, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+
+
 class SubscriptionEvent(Base):
     """Append-only history of confirmed subscription changes."""
 
@@ -287,6 +311,32 @@ class EvidenceRecord(Base):
     
     # Relationship to evaluations
     evaluations: Mapped[list["EvaluationRecord"]] = relationship(back_populates="evidence")
+
+class EvidenceBackupOutbox(Base):
+    """Existing evidence outbox schema, preserved without activating workers."""
+    __tablename__ = 'evidence_backup_outbox'
+    __table_args__ = (
+        UniqueConstraint('evidence_id', name='uq_evidence_backup_outbox_evidence_id'),
+        Index('ix_evidence_backup_outbox_status_next_attempt', 'status', 'next_attempt_at'),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    evidence_id: Mapped[UUID] = mapped_column(ForeignKey('evidence_records.id', ondelete='CASCADE'), nullable=False)
+    evaluation_id: Mapped[UUID] = mapped_column(ForeignKey('evaluation_records.id', ondelete='CASCADE'), nullable=False)
+    control_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    evidence_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    bucket_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    object_key: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default='pending', server_default='pending')
+    attempts: Mapped[int] = mapped_column(nullable=False, default=0, server_default='0')
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+
 
 class EvaluationRecord(Base):
     __tablename__ = "evaluation_records"

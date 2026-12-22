@@ -29,10 +29,11 @@ jobs:
 
       - name: Spin up container for smoke verification
         run: |
+          JWT_SECRET_KEY="$(python -c "import secrets; print(secrets.token_urlsafe(48))")"
           docker run -d --name securecode_smoke -p 8000:8000 \
             -e APP_ENV=test \
             -e DATABASE_URL=sqlite:///./test.db \
-            -e JWT_SECRET_KEY=test-secret-key-that-is-at-least-32-bytes-long \
+            -e JWT_SECRET_KEY="$JWT_SECRET_KEY" \
             securecode:latest
           
           # Esperar a que el contenedor inicie

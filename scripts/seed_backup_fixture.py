@@ -21,10 +21,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from securecode.adapters.postgres.models import (
+    CommercialSubscription,
     EnterpriseTrial,
     EnterpriseTrialRepository,
     EnterpriseTrialUsage,
     EvaluationRecord,
+    EvidenceBackupOutbox,
     EvidenceRecord,
     LoginAttempt,
     Organization,
@@ -42,7 +44,7 @@ from securecode.adapters.postgres.models import (
 from securecode.api.security import hash_password
 from securecode.api.service_documents import current_onboarding_package
 
-EXPECTED_HEAD = "d8e2f4a91c30"
+EXPECTED_HEAD = "f1a2b3c4d5e6"
 FIXTURE_NAMES = ("SecureCode Backup Fixture Org A", "SecureCode Backup Fixture Org B")
 
 
@@ -212,6 +214,9 @@ def seed_synthetic_dataset(
                 )
         session.add_all(memberships)
         session.add_all(authorizations)
+        session.add(CommercialSubscription(user_id=owners[0].id, plan_id='pro', amount_clp=25000,
+                    starts_on=started.date(), ends_on=(started + timedelta(days=30)).date(),
+                    next_due_on=(started + timedelta(days=10)).date(), created_at=started, created_by=owners[0].id))
         session.add_all(settings)
         session.add_all(finops)
         session.add_all(subscriptions)
@@ -255,6 +260,12 @@ def seed_synthetic_dataset(
         session.add_all(evidences)
         session.flush()
         session.add_all(evaluations)
+        session.flush()
+        session.add(EvidenceBackupOutbox(
+            id=uuid4(), evidence_id=evidences[0].id, evaluation_id=evaluations[0].id,
+            control_id=evidences[0].control_id, evidence_hash=evidences[0].evidence_hash,
+            status='pending', attempts=2, next_attempt_at=started, created_at=started, updated_at=started,
+        ))
         session.flush()
 
         usages = []

@@ -1,3 +1,4 @@
+import secrets
 """In-process HTTP integration with simulated GitHub and in-memory persistence."""
 import importlib
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from securecode.ports.evaluation_repository import PersistedEvaluation
 def setup_v3(monkeypatch):
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
-    monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-that-is-at-least-32-bytes-long")
+    monkeypatch.setenv("JWT_SECRET_KEY", secrets.token_urlsafe(48))
     api = importlib.import_module("securecode.api.app")
     github = importlib.import_module("securecode.adapters.github")
     state = {"count": 1, "classic_status": 200, "rules": [], "protected": True, "bypass": [], "probe_status": 403, "released": []}
