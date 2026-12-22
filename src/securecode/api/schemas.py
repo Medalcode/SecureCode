@@ -142,6 +142,7 @@ class AdminFinanceResponse(BaseModel):
     active_non_billable_subscriptions: int
     subscriptions_by_plan: list[AdminFinanceSubscriptionRow]
     entitlement_summary: list[AdminFinanceEntitlementRow]
+    entitlement_details: list[dict] = []
     commercial_subscriptions: list[dict] = []
     as_of: str
     note: str
