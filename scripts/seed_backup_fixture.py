@@ -42,7 +42,7 @@ from securecode.adapters.postgres.models import (
 from securecode.api.security import hash_password
 from securecode.api.service_documents import current_onboarding_package
 
-EXPECTED_HEAD = "d8e2f4a91c30"
+EXPECTED_HEAD = "a1b2c3d4e5f7"
 FIXTURE_NAMES = ("SecureCode Backup Fixture Org A", "SecureCode Backup Fixture Org B")
 
 
