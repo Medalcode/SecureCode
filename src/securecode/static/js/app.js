@@ -343,12 +343,23 @@
     const ownerAllowed = isOrganizationOwner();
     const managerAllowed = Boolean(state.csrfToken && ['organization_owner','organization_admin'].includes(state.accessRole));
     const viewerOnly = state.accessRole === 'viewer';
+    const evaluatorNav = document.querySelector('.nav-item[data-view="evaluator"]');
+    const hideEvaluator = ownerAllowed;
+    if (evaluatorNav) {
+      evaluatorNav.hidden = hideEvaluator;
+      evaluatorNav.setAttribute('aria-hidden', String(hideEvaluator));
+    }
     const evalFormCard = document.getElementById('evaluatorForm')?.closest('.eval-card');
-    if (evalFormCard) evalFormCard.hidden = viewerOnly;
+    if (evalFormCard) evalFormCard.hidden = viewerOnly || hideEvaluator;
     const newEval = document.getElementById('btnNewEval');
-    if (newEval) newEval.hidden = viewerOnly;
+    if (newEval) newEval.hidden = viewerOnly || hideEvaluator;
     const resetResult = document.getElementById('btnResetResult');
-    if (resetResult) resetResult.hidden = viewerOnly;
+    if (resetResult) resetResult.hidden = viewerOnly || hideEvaluator;
+    const budgetControlCard = document.getElementById('finopsBudgetControlCard');
+    if (budgetControlCard) budgetControlCard.hidden = !allowed;
+    if (hideEvaluator && document.getElementById('view-evaluator')?.classList.contains('active')) {
+      switchView('management-report', 'Informe de Gestión');
+    }
     if (organizationNav) {
       organizationNav.hidden = !managerAllowed;
       organizationNav.setAttribute('aria-hidden', String(!managerAllowed));
