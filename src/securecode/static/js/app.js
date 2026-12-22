@@ -344,7 +344,7 @@
     const managerAllowed = Boolean(state.csrfToken && ['organization_owner','organization_admin'].includes(state.accessRole));
     const viewerOnly = state.accessRole === 'viewer';
     const evaluatorNav = document.querySelector('.nav-item[data-view="evaluator"]');
-    const hideEvaluator = ownerAllowed;
+    const hideEvaluator = ownerAllowed || allowed;
     if (evaluatorNav) {
       evaluatorNav.hidden = hideEvaluator;
       evaluatorNav.setAttribute('aria-hidden', String(hideEvaluator));
@@ -358,7 +358,11 @@
     const budgetControlCard = document.getElementById('finopsBudgetControlCard');
     if (budgetControlCard) budgetControlCard.hidden = !allowed;
     if (hideEvaluator && document.getElementById('view-evaluator')?.classList.contains('active')) {
-      switchView('management-report', 'Informe de Gestión');
+      if (allowed) {
+        switchView('admin', 'Consola de Administración');
+      } else {
+        switchView('management-report', 'Informe de Gestión');
+      }
     }
     if (organizationNav) {
       organizationNav.hidden = !managerAllowed;
