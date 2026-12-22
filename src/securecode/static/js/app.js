@@ -1316,6 +1316,7 @@
   // --- Ciclo de suscripción administrado por el propietario de la organización ---
   function initSubscription() {
     document.getElementById('webpaySandboxForm')?.addEventListener('submit', startWebpaySandbox);
+    document.getElementById('btnStartPremiumUpgrade')?.addEventListener('click', startPremiumUpgrade);
     document.getElementById('subscriptionConfirmCheckbox')?.addEventListener('change', event => {
       const confirm = document.getElementById('btnConfirmSubscriptionChange');
       if (confirm) confirm.disabled = !event.target.checked;
@@ -1346,12 +1347,15 @@
       const headers = {};
       const results = await Promise.all([
         authFetch('/api/v1/subscription', { headers }),
-        authFetch('/api/v1/subscription/history?limit=20', { headers })
+        authFetch('/api/v1/subscription/history?limit=20', { headers }),
+        authFetch('/api/v1/billing/transactions?limit=10', { headers })
       ]);
       if (!results[0].ok) throw new Error('No se pudo cargar la suscripción.');
       state.subscriptionData = await results[0].json();
       renderSubscription(state.subscriptionData);
       renderSubscriptionHistory(results[1].ok ? await results[1].json() : []);
+      renderBillingTransactions(results[2].ok ? await results[2].json() : []);
+      handleBillingReturnParams();
     } catch (error) {
       const status = document.getElementById('planSaveStatus');
       if (status) status.textContent = error.message;
@@ -1441,6 +1445,22 @@
       planStatus.textContent = 'Un cambio por cada período de 30 días';
     }
     const options = document.getElementById('planOptions');
+    const card = document.getElementById('premiumUpgradeCard');
+    const summary = document.getElementById('premiumUpgradeSummary');
+    const upgradeBtn = document.getElementById('btnStartPremiumUpgrade');
+    const premiumPlan = subscription.catalog.find(plan => plan.id === 'premium');
+    if (card && summary && upgradeBtn && premiumPlan) {
+      card.hidden = false;
+      if (subscription.plan_id === 'pro') {
+        summary.innerHTML = '<div><b>Plan actual: Pro → Solicitado: Premium</b><span>$' + Number(premiumPlan.price_clp).toLocaleString('es-CL') + ' CLP · período de 30 días (Webpay Plus Sandbox)</span></div><ul>' + premiumPlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('') + '</ul>';
+        upgradeBtn.hidden = false;
+        upgradeBtn.disabled = false;
+        upgradeBtn.textContent = 'Cambiar a Premium';
+      } else {
+        summary.innerHTML = '<div><b>Tu organización ya cuenta con el plan Premium activo.</b><span>Hasta ' + Number(premiumPlan.analyst_limit) + ' Analyst habilitados.</span></div>';
+        upgradeBtn.hidden = true;
+      }
+    }
     const details = document.getElementById('planDetails');
     options.innerHTML = subscription.catalog.map(plan => {
       const active = plan.id === subscription.plan_id;
@@ -1450,6 +1470,79 @@
     }).join('');
     options.querySelectorAll('[data-plan-id]').forEach(button => button.addEventListener('click', () => prepareSubscriptionConfirmation(button.dataset.planId)));
     details.innerHTML = '<div><b>' + escapeHTML(activePlan.name) + '</b><span>$' + Number(activePlan.price_clp).toLocaleString('es-CL') + ' CLP/mes · proyección ES2</span></div><ul>' + activePlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('') + '</ul>';
+  }
+
+  function showPremiumUpgradeBanner(message) {
+    const banner = document.getElementById('premiumUpgradeBanner');
+    if (!banner) return;
+    banner.textContent = message;
+    banner.hidden = false;
+  }
+
+  function handleBillingReturnParams() {
+    const params = new URLSearchParams(location.search);
+    const billingStatus = params.get('billing_status');
+    if (!billingStatus) return;
+    const order = params.get('order') || '';
+    history.replaceState(null, '', location.pathname);
+    switchView('subscription', 'Plan & Niveles de Servicio (SLA)');
+    const messages = {
+      applied: 'Tu organización ha actualizado correctamente su suscripción al plan Premium.' + (order ? ' Orden ' + order + '.' : ''),
+      rejected: 'El pago no pudo ser autorizado. Tu organización conserva su plan actual.' + (order ? ' Orden ' + order + '.' : ''),
+      cancelled: 'La operación fue cancelada. No se realizaron cambios en tu suscripción.',
+      reconciliation_required: 'El pago fue autorizado pero está pendiente de conciliación. No pagues nuevamente.' + (order ? ' Orden ' + order + '.' : ''),
+      unknown: 'No se pudo confirmar el resultado con Transbank. Tu organización conserva su plan actual.'
+    };
+    showPremiumUpgradeBanner(messages[billingStatus] || messages.unknown);
+  }
+
+  function renderBillingTransactions(transactions) {
+    const wrap = document.getElementById('billingTransactionsWrap');
+    const body = document.getElementById('billingTransactionsBody');
+    if (!wrap || !body) return;
+    if (!Array.isArray(transactions) || transactions.length === 0) {
+      wrap.hidden = true;
+      return;
+    }
+    wrap.hidden = false;
+    body.innerHTML = transactions.map(tx => (
+      '<tr><td><code>' + escapeHTML(tx.buy_order) + '</code></td>' +
+      '<td>' + escapeHTML(planLabel(tx.from_plan_id)) + ' → ' + escapeHTML(planLabel(tx.to_plan_id)) + '</td>' +
+      '<td>$' + Number(tx.amount_clp).toLocaleString('es-CL') + ' ' + escapeHTML(tx.currency) + '</td>' +
+      '<td>' + escapeHTML(tx.status) + '</td>' +
+      '<td>' + (tx.is_sandbox ? 'Sandbox' : 'Producción') + '</td>' +
+      '<td>' + formatSubscriptionDate(tx.created_at) + '</td></tr>'
+    )).join('');
+  }
+
+  async function startPremiumUpgrade() {
+    const button = document.getElementById('btnStartPremiumUpgrade');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    button.textContent = 'Conectando con Webpay…';
+    showPremiumUpgradeBanner('Creando transacción segura en Webpay Plus Sandbox…');
+    try {
+      const response = await authFetch('/api/v1/billing/upgrades/premium', { method: 'POST' });
+      if (!response.ok) throw new Error(await getApiError(response, 'No se pudo iniciar el cambio a Premium.'));
+      const data = await response.json();
+      if (data.url !== 'https://webpay3gint.transbank.cl/webpayserver/initTransaction') {
+        throw new Error('Destino de Webpay inválido.');
+      }
+      const form = document.createElement('form');
+      form.method = 'POST';
+      form.action = data.url;
+      const token = document.createElement('input');
+      token.type = 'hidden';
+      token.name = 'token_ws';
+      token.value = data.token;
+      form.appendChild(token);
+      document.body.appendChild(form);
+      form.submit();
+    } catch (error) {
+      showPremiumUpgradeBanner(error.message);
+      button.disabled = false;
+      button.textContent = 'Cambiar a Premium';
+    }
   }
 
   function prepareSubscriptionConfirmation(planId) {
