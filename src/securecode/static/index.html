@@ -770,6 +770,8 @@
             <form id="financeFilter" class="admin-filter-row"><label>Desde <input id="financeStart" type="date" class="input-control"></label><label>Hasta <input id="financeEnd" type="date" class="input-control"></label><button type="submit" class="btn-copy">Aplicar filtro</button></form>
             <p class="admin-helper finance-context">El filtro usa la fecha del último cambio de plan, inicio de prueba o registro comercial (UTC). La vigencia se calcula al consultar.</p>
             <table class="modern-table"><thead><tr><th>Tipo</th><th>Plan</th><th>Vigencia</th><th>Registros</th><th>Facturación</th></tr></thead><tbody id="financeSubscriptionsBody"></tbody></table>
+            <div class="data-table-header"><div><div class="data-table-title">Transacciones Webpay Sandbox (pruebas)</div><div class="admin-helper">Pagos de prueba registrados en integración Transbank. No se contabilizan como ingresos reales.</div></div></div>
+            <table class="modern-table"><thead><tr><th>Orden</th><th>Cambio</th><th>Importe</th><th>Estado</th><th>Entorno</th><th>Fecha</th></tr></thead><tbody id="adminBillingTransactionsBody"></tbody></table>
             <div class="data-table-header"><div><div class="data-table-title">Cobros previstos</div><div class="admin-helper">Un cobro previsto por registro; no se emite factura ni se cobra automáticamente. El período debe estar vigente hoy (UTC).</div></div></div>
             <table class="modern-table"><thead><tr><th>Propietario</th><th>Plan</th><th>Monto acordado</th><th>Fecha de cobro prevista</th><th>Último día de vigencia</th></tr></thead><tbody id="commercialSubscriptionsBody"></tbody></table>
             <form id="commercialSubscriptionForm" class="admin-filter-row">
@@ -956,6 +958,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261222-owner-ui-cleanup"></script>
+  <script src="/static/js/app.js?v=20261222-admin-finance-tx"></script>
 </body>
 </html>
