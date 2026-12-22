@@ -1177,7 +1177,7 @@ body {
 .subscription-confirmation input { accent-color: var(--accent-primary); }
 .plan-option small { display: block; margin-top: 6px; font-weight: 500; color: var(--text-muted); }
 .plan-option:disabled { opacity: .65; cursor: not-allowed; }
-.enterprise-trial-card { margin-top: 24px; padding: 24px; border: 1px solid #97d9bd; border-radius: 20px; background: linear-gradient(135deg, #f1fff6, var(--bg-surface)); box-shadow: var(--shadow-md); }
+.enterprise-trial-card { margin-top: 24px; margin-bottom: 24px; padding: 24px; border: 1px solid #97d9bd; border-radius: 20px; background: linear-gradient(135deg, #f1fff6, var(--bg-surface)); box-shadow: var(--shadow-md); }
 .enterprise-trial-form { display: grid; grid-template-columns: minmax(220px, 1fr) auto; gap: 12px; align-items: end; margin-top: 18px; }
 .enterprise-trial-form label { display: grid; gap: 7px; font-size: 12px; font-weight: 700; color: var(--text-muted); }
 .enterprise-trial-form .finops-toggle { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-weight: 500; color: var(--text-main); }
