@@ -1073,6 +1073,9 @@ body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
+#view-organization .admin-user-form {
+  padding: 20px 24px 16px;
+}
 
 .admin-user-form .input-control { min-width: 0; }
 .password-control { display: flex; gap: 8px; align-items: stretch; }
