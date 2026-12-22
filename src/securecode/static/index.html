@@ -188,6 +188,7 @@
 
                 <div class="input-group" id="branchInputGroup">
                   <label for="branchInput">Rama a revisar</label>
+                  <select id="branchSelect" class="input-control" aria-label="Seleccionar rama" hidden></select>
                   <input type="text" id="branchInput" class="input-control" placeholder="main" value="main" list="branchOptions" autocomplete="off" aria-describedby="branchInputHelp">
                   <datalist id="branchOptions"></datalist>
                   <span class="input-help" id="branchInputHelp">Escribe o selecciona una rama. La lista se carga desde GitHub para repositorios autorizados.</span>
@@ -958,6 +959,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261222-admin-hide-history-filter"></script>
+  <script src="/static/js/app.js?v=20261222-branch-select"></script>
 </body>
 </html>
