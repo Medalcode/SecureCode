@@ -454,6 +454,20 @@
       clearTimeout(branchDiscoveryTimer);
       branchDiscoveryTimer = setTimeout(loadRepositoryBranches, 350);
     });
+    const branchSelect = document.getElementById('branchSelect');
+    branchSelect?.addEventListener('change', () => {
+      if (branchSelect.value === '__custom__') {
+        branchSelect.hidden = true;
+        if (branchInput) {
+          branchInput.hidden = false;
+          branchInput.value = '';
+          branchInput.focus();
+        }
+      } else if (branchInput) {
+        branchInput.value = branchSelect.value;
+      }
+      updateEvaluatorProgress();
+    });
     branchInput?.addEventListener('input', updateEvaluatorProgress);
 
     // Chips de ejemplo rápido
@@ -564,6 +578,7 @@
 
   async function loadRepositoryBranches() {
     const repoInput = document.getElementById('repoInput');
+    const branchSelect = document.getElementById('branchSelect');
     const branchInput = document.getElementById('branchInput');
     const options = document.getElementById('branchOptions');
     const help = document.getElementById('branchInputHelp');
@@ -579,13 +594,29 @@
       if (!res.ok) throw new Error('No se pudieron cargar las ramas disponibles.');
       const data = await res.json();
       if (sequence !== state.branchDiscoverySequence) return; // a newer repo value won the race
-      options.innerHTML = (data.branches || []).map(branch => `<option value="${escapeHTML(branch)}"></option>`).join('');
+      const branches = Array.isArray(data.branches) ? data.branches : [];
+      options.innerHTML = branches.map(branch => `<option value="${escapeHTML(branch)}"></option>`).join('');
       if (branchInput && (!branchInput.value || branchInput.value === 'main') && data.default_branch) branchInput.value = data.default_branch;
-      if (help) help.textContent = `Rama predeterminada: ${data.default_branch}. Puedes buscar o elegir otra rama para GH-001/GH-003.`;
+      if (branchSelect && branches.length > 0) {
+        const currentBranch = branchInput?.value.trim() || data.default_branch || branches[0];
+        if (!branches.includes(currentBranch)) branches.unshift(currentBranch);
+        branchSelect.innerHTML = branches.map(branch => `<option value="${escapeHTML(branch)}">${escapeHTML(branch)}</option>`).join('') + '<option value="__custom__">Escribir otra rama…</option>';
+        branchSelect.value = currentBranch;
+        branchSelect.hidden = false;
+        if (branchInput) branchInput.hidden = true;
+      } else if (branchSelect) {
+        branchSelect.hidden = true;
+        if (branchInput) branchInput.hidden = false;
+      }
+      if (help) help.textContent = `Rama predeterminada: ${data.default_branch}. Selecciona una rama de la lista (${branches.length} disponibles).`;
       updateEvaluatorProgress();
     } catch (error) {
       if (error.name === 'AbortError') return;
-      if (sequence === state.branchDiscoverySequence && help) help.textContent = 'No fue posible cargar ramas; puedes escribir una rama manualmente.';
+      if (sequence === state.branchDiscoverySequence) {
+        if (branchSelect) branchSelect.hidden = true;
+        if (branchInput) branchInput.hidden = false;
+        if (help) help.textContent = 'No fue posible cargar ramas; puedes escribir una rama manualmente.';
+      }
     }
   }
 
