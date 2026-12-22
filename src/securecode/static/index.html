@@ -11,7 +11,7 @@
   <script src="/static/js/theme-init.js"></script>
 
   <!-- Hoja de Estilos Principal -->
-  <link rel="stylesheet" href="/static/css/app.css?v=20261220-rf11-draft">
+  <link rel="stylesheet" href="/static/css/app.css?v=20261221-unified-header-profile">
 </head>
 <body>
 
@@ -135,10 +135,13 @@
             </svg>
             <span id="currentThemeText">Tema</span>
           </button>
-          <div class="header-account">
+          <div class="header-account" aria-label="Cuenta autenticada">
             <button type="button" class="user-profile" id="btnOpenLogin">
-              <span class="user-avatar" id="userAvatarInitial">?</span>
-              <span class="user-info"><span class="user-name" id="userProfileName">Iniciar sesión</span><span class="user-role" id="userProfileRole">Acceso seguro requerido</span></span>
+              <span class="user-avatar" id="userAvatarInitial" aria-hidden="true">?</span>
+              <span class="user-info">
+                <span class="user-name" id="userProfileName">Iniciar sesión</span>
+                <span class="user-role" id="userProfileRole">Acceso seguro requerido</span>
+              </span>
             </button>
             <button type="button" class="btn-logout" id="btnLogout" hidden aria-label="Cerrar sesión">Cerrar sesión</button>
           </div>
