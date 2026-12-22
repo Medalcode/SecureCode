@@ -972,11 +972,45 @@ body {
 }
 
 @media print {
+  html, body {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  .app-layout,
+  .app-shell,
+  .main-wrapper,
+  .main-content,
+  .content-area,
+  .view-panel,
+  #view-management-report {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+  }
   #sidebar, .top-header, .report-actions, #btnNewEval, .security-notice { display: none !important; }
-  .main-wrapper { margin: 0 !important; width: 100% !important; }
-  .view-panel { display: none !important; }
-  #view-management-report { display: block !important; }
-  body { background: #fff !important; }
+  .view-panel:not(#view-management-report) { display: none !important; }
+  #view-management-report .table-card,
+  #view-management-report .stat-card,
+  #view-management-report .report-meta {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+  #view-management-report .table-scroll,
+  #view-management-report .table-wrap {
+    overflow: visible !important;
+    max-height: none !important;
+  }
 }
 
 .stat-card {
