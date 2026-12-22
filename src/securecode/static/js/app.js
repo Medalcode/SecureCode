@@ -2183,10 +2183,8 @@
       const res = await authFetch(`/api/v1/admin/finance?${financeParams()}`, { headers: {} });
       if (!res.ok) throw new Error('No autorizado');
       const data = await res.json();
-      document.getElementById('financeRevenue').textContent = data.confirmed_revenue_clp === null ? 'No disponible' : `$${data.confirmed_revenue_clp}`;
-      document.getElementById('financeCosts').textContent = data.operating_costs_clp === null ? 'No disponible' : `$${data.operating_costs_clp}`;
-      document.getElementById('financeProfit').textContent = data.net_profit_clp === null ? 'No disponible' : `$${data.net_profit_clp}`;
-      document.getElementById('financeNote').textContent = data.note;
+      const plannedCommercial = (data.commercial_subscriptions || []).reduce((sum, row) => sum + Number(row.amount_clp || 0), 0);
+      document.getElementById('financeNote').textContent = `${data.note} Los montos superiores son referenciales (pagos Sandbox de prueba y compromisos previstos); los costos de Google Cloud Billing no están conectados.`;
       const stateLabels = { active: 'Vigente', expired: 'Vencido', future: 'Futuro' };
       document.getElementById('financeSubscriptionsBody').innerHTML = (data.entitlement_summary || []).map(row => `<tr><td>${row.record_type === 'trial' ? 'Prueba' : 'Plan'}</td><td>${escapeHTML(row.plan_id === 'enterprise_trial' ? 'Enterprise Trial' : row.plan_id)}</td><td>${escapeHTML(stateLabels[row.status] || 'Desconocido')}</td><td>${Number(row.count)}</td><td>${row.billing_status === 'billable' ? 'Facturable' : 'No facturable'}</td></tr>`).join('') || '<tr><td colspan="5">No hay registros para este filtro.</td></tr>';
       const detailsBody = document.getElementById('financeDetailsBody');
@@ -2195,11 +2193,16 @@
       }
       document.getElementById('commercialSubscriptionsBody').innerHTML = (data.commercial_subscriptions || []).map(row => `<tr><td>${escapeHTML(row.username)}</td><td>${escapeHTML(planLabel(row.plan_id))}</td><td>$${Number(row.amount_clp).toLocaleString('es-CL')} CLP</td><td>${escapeHTML(row.next_due_on)}</td><td>${escapeHTML(row.ends_on)}</td></tr>`).join('') || '<tr><td colspan="5">No hay compromisos comerciales para este filtro.</td></tr>';
       const txBody = document.getElementById('adminBillingTransactionsBody');
+      let sandboxTotal = 0;
       if (txBody) {
         const txRes = await authFetch('/api/v1/admin/billing/transactions?limit=50', { headers: {} });
         const txs = txRes.ok ? await txRes.json() : [];
+        sandboxTotal = txs.filter(tx => tx.status === 'APPLIED' && tx.is_sandbox).reduce((sum, tx) => sum + Number(tx.amount_clp || 0), 0);
         txBody.innerHTML = txs.map(tx => `<tr><td><code>${escapeHTML(tx.buy_order)}</code></td><td>${escapeHTML(planLabel(tx.from_plan_id))} → ${escapeHTML(planLabel(tx.to_plan_id))}</td><td>$${Number(tx.amount_clp).toLocaleString('es-CL')} ${escapeHTML(tx.currency)}</td><td><span class="banner-badge">${escapeHTML(tx.status)}</span></td><td>${tx.is_sandbox ? 'Sandbox (no facturable)' : 'Producción'}</td><td>${escapeHTML(formatSubscriptionDate(tx.created_at))}</td></tr>`).join('') || '<tr><td colspan="6">No hay transacciones de actualización registradas.</td></tr>';
       }
+      document.getElementById('financeRevenue').textContent = `$${sandboxTotal.toLocaleString('es-CL')} CLP`;
+      document.getElementById('financeCosts').textContent = `$${plannedCommercial.toLocaleString('es-CL')} CLP`;
+      document.getElementById('financeProfit').textContent = `$${(sandboxTotal + plannedCommercial).toLocaleString('es-CL')} CLP`;
       panel.hidden = false;
     } catch {
       panel.hidden = true;

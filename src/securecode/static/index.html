@@ -766,7 +766,7 @@
 
           <div class="data-table-wrapper" id="adminFinancePanel" data-admin-section="finance" hidden>
             <div class="data-table-header"><div><div class="data-table-title">Finanzas de plataforma</div><div class="admin-helper">Suscripciones comerciales, planes y pruebas registrados.</div></div><button type="button" class="btn-copy" id="btnExportFinance">Exportar CSV</button></div>
-            <div class="admin-account-summary" aria-label="Resumen financiero"><div><span>Ingresos confirmados</span><strong id="financeRevenue">No disponible</strong></div><div><span>Costos operativos</span><strong id="financeCosts">No disponible</strong></div><div><span>Utilidad neta</span><strong id="financeProfit">No disponible</strong></div></div>
+            <div class="admin-account-summary" aria-label="Resumen financiero"><div><span>Ingresos Sandbox (pruebas)</span><strong id="financeRevenue">$0 CLP</strong></div><div><span>Cobros previstos (comerciales)</span><strong id="financeCosts">$0 CLP</strong></div><div><span>Total referencial (no real)</span><strong id="financeProfit">$0 CLP</strong></div></div>
             <p class="admin-helper" id="financeNote"></p>
             <form id="financeFilter" class="admin-filter-row"><label>Desde <input id="financeStart" type="date" class="input-control"></label><label>Hasta <input id="financeEnd" type="date" class="input-control"></label><button type="submit" class="btn-copy">Aplicar filtro</button></form>
             <p class="admin-helper finance-context">El filtro usa la fecha del último cambio de plan, inicio de prueba o registro comercial (UTC). La vigencia se calcula al consultar.</p>
@@ -961,6 +961,6 @@
   </div>
 
   <!-- Script Principal de la Aplicación -->
-  <script src="/static/js/app.js?v=20261222-finance-details"></script>
+  <script src="/static/js/app.js?v=20261222-finance-calcs"></script>
 </body>
 </html>
