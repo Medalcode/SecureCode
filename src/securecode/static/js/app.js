@@ -1210,10 +1210,15 @@
 
   function updateHistoryAccess() {
     const authenticated = Boolean(state.csrfToken && state.accessRole);
+    const showHistory = authenticated && !isPlatformAdmin() && !isOrganizationOwner();
     const filter = document.getElementById('historyFilter');
-    if (filter) filter.hidden = !authenticated;
+    if (filter) filter.hidden = !showHistory;
     const exportButton = document.getElementById('btnExportHistory');
-    if (exportButton) exportButton.hidden = !authenticated;
+    if (exportButton) exportButton.hidden = !showHistory;
+    const historyTitle = exportButton?.closest('.sidebar-section-title');
+    if (historyTitle) historyTitle.hidden = !showHistory;
+    const historyList = document.getElementById('historyList');
+    if (historyList) historyList.hidden = !showHistory;
     renderHistoryList();
   }
 
