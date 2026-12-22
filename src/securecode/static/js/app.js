@@ -1539,11 +1539,13 @@
       if (subscription.plan_id === 'pro') {
         summary.innerHTML = '<div><b>Plan actual: Pro → Solicitado: Premium</b><span>$' + Number(premiumPlan.price_clp).toLocaleString('es-CL') + ' CLP · período de 30 días (Webpay Plus Sandbox)</span></div><ul>' + premiumPlan.features.map(feature => '<li>✓ ' + escapeHTML(feature) + '</li>').join('') + '</ul>';
         upgradeBtn.hidden = false;
+        upgradeBtn.style.display = '';
         upgradeBtn.disabled = false;
         upgradeBtn.textContent = 'Cambiar a Premium';
       } else {
         summary.innerHTML = '<div><b>Tu organización ya cuenta con el plan Premium activo.</b><span>Hasta ' + Number(premiumPlan.analyst_limit) + ' Analyst habilitados.</span></div>';
         upgradeBtn.hidden = true;
+        upgradeBtn.style.display = 'none';
       }
     }
     const details = document.getElementById('planDetails');
@@ -1591,12 +1593,14 @@
     }
     wrap.hidden = false;
     body.innerHTML = transactions.map(tx => (
-      '<tr><td><code>' + escapeHTML(tx.buy_order) + '</code></td>' +
-      '<td>' + escapeHTML(planLabel(tx.from_plan_id)) + ' → ' + escapeHTML(planLabel(tx.to_plan_id)) + '</td>' +
-      '<td>$' + Number(tx.amount_clp).toLocaleString('es-CL') + ' ' + escapeHTML(tx.currency) + '</td>' +
-      '<td>' + escapeHTML(tx.status) + '</td>' +
-      '<td>' + (tx.is_sandbox ? 'Sandbox' : 'Producción') + '</td>' +
-      '<td>' + formatSubscriptionDate(tx.created_at) + '</td></tr>'
+      '<tr>' +
+      '<td style="padding: 10px 12px;"><code>' + escapeHTML(tx.buy_order) + '</code></td>' +
+      '<td style="padding: 10px 12px; white-space: nowrap;">' + escapeHTML(planLabel(tx.from_plan_id)) + ' → ' + escapeHTML(planLabel(tx.to_plan_id)) + '</td>' +
+      '<td style="padding: 10px 12px; white-space: nowrap;">$' + Number(tx.amount_clp).toLocaleString('es-CL') + ' ' + escapeHTML(tx.currency) + '</td>' +
+      '<td style="padding: 10px 12px;"><span class="banner-badge">' + escapeHTML(tx.status) + '</span></td>' +
+      '<td style="padding: 10px 12px;">' + (tx.is_sandbox ? 'Sandbox' : 'Producción') + '</td>' +
+      '<td style="padding: 10px 12px; white-space: nowrap;">' + formatSubscriptionDate(tx.created_at) + '</td>' +
+      '</tr>'
     )).join('');
   }
 
