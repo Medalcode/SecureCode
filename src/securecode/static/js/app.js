@@ -357,6 +357,12 @@
     if (resetResult) resetResult.hidden = viewerOnly || hideEvaluator;
     const budgetControlCard = document.getElementById('finopsBudgetControlCard');
     if (budgetControlCard) budgetControlCard.hidden = !allowed;
+    const historyTitle = document.getElementById('btnExportHistory')?.closest('.sidebar-section-title');
+    if (historyTitle) historyTitle.hidden = hideEvaluator;
+    const historyFilter = document.getElementById('historyFilter');
+    if (historyFilter && hideEvaluator) historyFilter.hidden = true;
+    const historyList = document.getElementById('historyList');
+    if (historyList) historyList.hidden = hideEvaluator;
     if (hideEvaluator && document.getElementById('view-evaluator')?.classList.contains('active')) {
       if (allowed) {
         switchView('admin', 'Consola de Administración');
