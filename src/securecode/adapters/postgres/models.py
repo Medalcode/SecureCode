@@ -233,6 +233,41 @@ class SubscriptionEvent(Base):
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
 
 
+class SubscriptionPaymentTransaction(Base):
+    """Durable record of a Webpay Sandbox Pro-to-Premium upgrade payment."""
+
+    __tablename__ = "subscription_payment_transactions"
+    __table_args__ = (
+        UniqueConstraint("buy_order", name="uq_sub_payment_buy_order"),
+        UniqueConstraint("provider_token", name="uq_sub_payment_provider_token"),
+        Index("ix_sub_payment_org_created", "organization_id", "created_at"),
+        Index("ix_sub_payment_owner_created", "user_id", "created_at"),
+        Index("ix_sub_payment_status", "status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    organization_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id"), nullable=False)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
+    from_plan_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    to_plan_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount_clp: Mapped[int] = mapped_column(nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CLP", server_default="CLP")
+    provider: Mapped[str] = mapped_column(String(32), nullable=False, default="webpay_plus_sandbox", server_default="webpay_plus_sandbox")
+    environment: Mapped[str] = mapped_column(String(24), nullable=False, default="sandbox", server_default="sandbox")
+    is_sandbox: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    buy_order: Mapped[str] = mapped_column(String(32), nullable=False)
+    session_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_token: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="CREATED", server_default="CREATED")
+    authorization_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    response_code: Mapped[int | None] = mapped_column(nullable=True)
+    provider_status: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+
+
 class ServiceDocumentAcceptance(Base):
     """Append-only proof that an owner accepted a published document bundle."""
 
