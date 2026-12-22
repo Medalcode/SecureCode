@@ -3108,12 +3108,62 @@ def _admin_finance_snapshot(session: Session, period_start: date | None, period_
                         'amount_clp': item.amount_clp, 'starts_on': item.starts_on.isoformat(),
                         'ends_on': item.ends_on.isoformat(), 'next_due_on': item.next_due_on.isoformat()}
                        for item, username in commercial_query.order_by(CommercialSubscription.next_due_on).all()]
+    sub_details_q = (
+        session.query(
+            UserSubscription,
+            User.username,
+            subscription_state.label('record_state'),
+            billing_state.label('billing_state'),
+        )
+        .join(User, User.id == UserSubscription.user_id)
+        .outerjoin(CommercialSubscription, CommercialSubscription.user_id == UserSubscription.user_id)
+    )
+    trial_details_q = (
+        session.query(
+            EnterpriseTrial,
+            Organization.name,
+            trial_state.label('record_state'),
+        )
+        .join(Organization, Organization.id == EnterpriseTrial.organization_id)
+    )
+    if period_start:
+        sub_details_q = sub_details_q.filter(UserSubscription.last_changed_at >= lower)
+        trial_details_q = trial_details_q.filter(EnterpriseTrial.starts_at >= lower)
+    if period_end:
+        sub_details_q = sub_details_q.filter(UserSubscription.last_changed_at < upper)
+        trial_details_q = trial_details_q.filter(EnterpriseTrial.starts_at < upper)
+    entitlement_details = [
+        {
+            'record_type': 'subscription',
+            'owner': username,
+            'plan_id': item.plan_id,
+            'status': record_state,
+            'billing_status': billing,
+            'recorded_at': item.last_changed_at.isoformat() if item.last_changed_at else None,
+            'expires_at': item.expires_at.isoformat() if item.expires_at else None,
+        }
+        for item, username, record_state, billing in sub_details_q.order_by(UserSubscription.last_changed_at.desc()).all()
+    ]
+    entitlement_details.extend(
+        {
+            'record_type': 'trial',
+            'owner': org_name,
+            'plan_id': 'enterprise_trial',
+            'status': record_state,
+            'billing_status': 'non_billable',
+            'recorded_at': item.starts_at.isoformat() if item.starts_at else None,
+            'expires_at': item.expires_at.isoformat() if item.expires_at else None,
+        }
+        for item, org_name, record_state in trial_details_q.order_by(EnterpriseTrial.starts_at.desc()).all()
+    )
+    entitlement_details.sort(key=lambda row: row['recorded_at'] or '', reverse=True)
     return AdminFinanceResponse(
         period_start=period_start.isoformat() if period_start else None,
         period_end=period_end.isoformat() if period_end else None,
         active_non_billable_subscriptions=sum(row.active_subscriptions for row in subscriptions),
         subscriptions_by_plan=subscriptions,
         entitlement_summary=summary,
+        entitlement_details=entitlement_details,
         commercial_subscriptions=commercial_rows,
         as_of=now.isoformat(),
         note=("Sin fuente conectada de cobros o costos. Los compromisos comerciales son cobros previstos, "
