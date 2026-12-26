@@ -344,7 +344,7 @@
     const managerAllowed = Boolean(state.csrfToken && ['organization_owner','organization_admin'].includes(state.accessRole));
     const viewerOnly = state.accessRole === 'viewer';
     const evaluatorNav = document.querySelector('.nav-item[data-view="evaluator"]');
-    const hideEvaluator = ownerAllowed;
+    const hideEvaluator = ownerAllowed || allowed;
     if (evaluatorNav) {
       evaluatorNav.hidden = hideEvaluator;
       evaluatorNav.setAttribute('aria-hidden', String(hideEvaluator));
@@ -357,8 +357,18 @@
     if (resetResult) resetResult.hidden = viewerOnly || hideEvaluator;
     const budgetControlCard = document.getElementById('finopsBudgetControlCard');
     if (budgetControlCard) budgetControlCard.hidden = !allowed;
+    const historyTitle = document.getElementById('btnExportHistory')?.closest('.sidebar-section-title');
+    if (historyTitle) historyTitle.hidden = hideEvaluator;
+    const historyFilter = document.getElementById('historyFilter');
+    if (historyFilter && hideEvaluator) historyFilter.hidden = true;
+    const historyList = document.getElementById('historyList');
+    if (historyList) historyList.hidden = hideEvaluator;
     if (hideEvaluator && document.getElementById('view-evaluator')?.classList.contains('active')) {
-      switchView('management-report', 'Informe de Gestión');
+      if (allowed) {
+        switchView('admin', 'Consola de Administración');
+      } else {
+        switchView('management-report', 'Informe de Gestión');
+      }
     }
     if (organizationNav) {
       organizationNav.hidden = !managerAllowed;
@@ -443,6 +453,20 @@
       document.getElementById('branchOptions').innerHTML = '';
       clearTimeout(branchDiscoveryTimer);
       branchDiscoveryTimer = setTimeout(loadRepositoryBranches, 350);
+    });
+    const branchSelect = document.getElementById('branchSelect');
+    branchSelect?.addEventListener('change', () => {
+      if (branchSelect.value === '__custom__') {
+        branchSelect.hidden = true;
+        if (branchInput) {
+          branchInput.hidden = false;
+          branchInput.value = '';
+          branchInput.focus();
+        }
+      } else if (branchInput) {
+        branchInput.value = branchSelect.value;
+      }
+      updateEvaluatorProgress();
     });
     branchInput?.addEventListener('input', updateEvaluatorProgress);
 
@@ -554,6 +578,7 @@
 
   async function loadRepositoryBranches() {
     const repoInput = document.getElementById('repoInput');
+    const branchSelect = document.getElementById('branchSelect');
     const branchInput = document.getElementById('branchInput');
     const options = document.getElementById('branchOptions');
     const help = document.getElementById('branchInputHelp');
@@ -569,13 +594,29 @@
       if (!res.ok) throw new Error('No se pudieron cargar las ramas disponibles.');
       const data = await res.json();
       if (sequence !== state.branchDiscoverySequence) return; // a newer repo value won the race
-      options.innerHTML = (data.branches || []).map(branch => `<option value="${escapeHTML(branch)}"></option>`).join('');
+      const branches = Array.isArray(data.branches) ? data.branches : [];
+      options.innerHTML = branches.map(branch => `<option value="${escapeHTML(branch)}"></option>`).join('');
       if (branchInput && (!branchInput.value || branchInput.value === 'main') && data.default_branch) branchInput.value = data.default_branch;
-      if (help) help.textContent = `Rama predeterminada: ${data.default_branch}. Puedes buscar o elegir otra rama para GH-001/GH-003.`;
+      if (branchSelect && branches.length > 0) {
+        const currentBranch = branchInput?.value.trim() || data.default_branch || branches[0];
+        if (!branches.includes(currentBranch)) branches.unshift(currentBranch);
+        branchSelect.innerHTML = branches.map(branch => `<option value="${escapeHTML(branch)}">${escapeHTML(branch)}</option>`).join('') + '<option value="__custom__">Escribir otra rama…</option>';
+        branchSelect.value = currentBranch;
+        branchSelect.hidden = false;
+        if (branchInput) branchInput.hidden = true;
+      } else if (branchSelect) {
+        branchSelect.hidden = true;
+        if (branchInput) branchInput.hidden = false;
+      }
+      if (help) help.textContent = `Rama predeterminada: ${data.default_branch}. Selecciona una rama de la lista (${branches.length} disponibles).`;
       updateEvaluatorProgress();
     } catch (error) {
       if (error.name === 'AbortError') return;
-      if (sequence === state.branchDiscoverySequence && help) help.textContent = 'No fue posible cargar ramas; puedes escribir una rama manualmente.';
+      if (sequence === state.branchDiscoverySequence) {
+        if (branchSelect) branchSelect.hidden = true;
+        if (branchInput) branchInput.hidden = false;
+        if (help) help.textContent = 'No fue posible cargar ramas; puedes escribir una rama manualmente.';
+      }
     }
   }
 
@@ -1200,10 +1241,15 @@
 
   function updateHistoryAccess() {
     const authenticated = Boolean(state.csrfToken && state.accessRole);
+    const showHistory = authenticated && !isPlatformAdmin() && !isOrganizationOwner();
     const filter = document.getElementById('historyFilter');
-    if (filter) filter.hidden = !authenticated;
+    if (filter) filter.hidden = !showHistory;
     const exportButton = document.getElementById('btnExportHistory');
-    if (exportButton) exportButton.hidden = !authenticated;
+    if (exportButton) exportButton.hidden = !showHistory;
+    const historyTitle = exportButton?.closest('.sidebar-section-title');
+    if (historyTitle) historyTitle.hidden = !showHistory;
+    const historyList = document.getElementById('historyList');
+    if (historyList) historyList.hidden = !showHistory;
     renderHistoryList();
   }
 
@@ -2137,19 +2183,26 @@
       const res = await authFetch(`/api/v1/admin/finance?${financeParams()}`, { headers: {} });
       if (!res.ok) throw new Error('No autorizado');
       const data = await res.json();
-      document.getElementById('financeRevenue').textContent = data.confirmed_revenue_clp === null ? 'No disponible' : `$${data.confirmed_revenue_clp}`;
-      document.getElementById('financeCosts').textContent = data.operating_costs_clp === null ? 'No disponible' : `$${data.operating_costs_clp}`;
-      document.getElementById('financeProfit').textContent = data.net_profit_clp === null ? 'No disponible' : `$${data.net_profit_clp}`;
-      document.getElementById('financeNote').textContent = data.note;
+      const plannedCommercial = (data.commercial_subscriptions || []).reduce((sum, row) => sum + Number(row.amount_clp || 0), 0);
+      document.getElementById('financeNote').textContent = `${data.note} Los montos superiores son referenciales (pagos Sandbox de prueba y compromisos previstos); los costos de Google Cloud Billing no están conectados.`;
       const stateLabels = { active: 'Vigente', expired: 'Vencido', future: 'Futuro' };
       document.getElementById('financeSubscriptionsBody').innerHTML = (data.entitlement_summary || []).map(row => `<tr><td>${row.record_type === 'trial' ? 'Prueba' : 'Plan'}</td><td>${escapeHTML(row.plan_id === 'enterprise_trial' ? 'Enterprise Trial' : row.plan_id)}</td><td>${escapeHTML(stateLabels[row.status] || 'Desconocido')}</td><td>${Number(row.count)}</td><td>${row.billing_status === 'billable' ? 'Facturable' : 'No facturable'}</td></tr>`).join('') || '<tr><td colspan="5">No hay registros para este filtro.</td></tr>';
+      const detailsBody = document.getElementById('financeDetailsBody');
+      if (detailsBody) {
+        detailsBody.innerHTML = (data.entitlement_details || []).map(row => `<tr><td>${escapeHTML(row.owner || '—')}</td><td>${row.record_type === 'trial' ? 'Prueba' : 'Plan'}</td><td>${escapeHTML(row.plan_id === 'enterprise_trial' ? 'Enterprise Trial' : planLabel(row.plan_id))}</td><td>${escapeHTML(stateLabels[row.status] || 'Desconocido')}</td><td>${row.billing_status === 'billable' ? 'Facturable' : 'No facturable'}</td><td>${row.recorded_at ? escapeHTML(formatSubscriptionDate(row.recorded_at)) : '—'}</td></tr>`).join('') || '<tr><td colspan="6">No hay cuentas o pruebas para este filtro.</td></tr>';
+      }
       document.getElementById('commercialSubscriptionsBody').innerHTML = (data.commercial_subscriptions || []).map(row => `<tr><td>${escapeHTML(row.username)}</td><td>${escapeHTML(planLabel(row.plan_id))}</td><td>$${Number(row.amount_clp).toLocaleString('es-CL')} CLP</td><td>${escapeHTML(row.next_due_on)}</td><td>${escapeHTML(row.ends_on)}</td></tr>`).join('') || '<tr><td colspan="5">No hay compromisos comerciales para este filtro.</td></tr>';
       const txBody = document.getElementById('adminBillingTransactionsBody');
+      let sandboxTotal = 0;
       if (txBody) {
         const txRes = await authFetch('/api/v1/admin/billing/transactions?limit=50', { headers: {} });
         const txs = txRes.ok ? await txRes.json() : [];
+        sandboxTotal = txs.filter(tx => tx.status === 'APPLIED' && tx.is_sandbox).reduce((sum, tx) => sum + Number(tx.amount_clp || 0), 0);
         txBody.innerHTML = txs.map(tx => `<tr><td><code>${escapeHTML(tx.buy_order)}</code></td><td>${escapeHTML(planLabel(tx.from_plan_id))} → ${escapeHTML(planLabel(tx.to_plan_id))}</td><td>$${Number(tx.amount_clp).toLocaleString('es-CL')} ${escapeHTML(tx.currency)}</td><td><span class="banner-badge">${escapeHTML(tx.status)}</span></td><td>${tx.is_sandbox ? 'Sandbox (no facturable)' : 'Producción'}</td><td>${escapeHTML(formatSubscriptionDate(tx.created_at))}</td></tr>`).join('') || '<tr><td colspan="6">No hay transacciones de actualización registradas.</td></tr>';
       }
+      document.getElementById('financeRevenue').textContent = `$${sandboxTotal.toLocaleString('es-CL')} CLP`;
+      document.getElementById('financeCosts').textContent = `$${plannedCommercial.toLocaleString('es-CL')} CLP`;
+      document.getElementById('financeProfit').textContent = `$${(sandboxTotal + plannedCommercial).toLocaleString('es-CL')} CLP`;
       panel.hidden = false;
     } catch {
       panel.hidden = true;
