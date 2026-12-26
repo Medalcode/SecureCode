@@ -102,8 +102,7 @@ def create_payment(body: PaymentRequest, request: Request, user: User = Depends(
     return {"url": WEBPAY_URL, "token": response["token"]}
 
 
-@router.api_route("/api/v1/webpay/sandbox/return", methods=["GET", "POST"])
-async def payment_return(request: Request):
+async def _payment_return(request: Request):
     if not _enabled():
         raise HTTPException(404)
     form = await request.form() if request.method == "POST" else request.query_params
@@ -132,6 +131,16 @@ async def payment_return(request: Request):
         return RedirectResponse("/app?webpay_result=" + receipt, status_code=303, headers={"Cache-Control": "no-store"})
     except Exception:
         return RedirectResponse("/app?webpay=unknown", status_code=303, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/v1/webpay/sandbox/return", operation_id="webpay_sandbox_payment_return_get")
+async def payment_return(request: Request):
+    return await _payment_return(request)
+
+
+@router.post("/api/v1/webpay/sandbox/return", operation_id="webpay_sandbox_payment_return_post")
+async def payment_return_post(request: Request):
+    return await _payment_return(request)
 
 
 @router.get("/api/v1/webpay/sandbox/result")
@@ -271,11 +280,7 @@ def start_premium_upgrade(
     }
 
 
-@router.api_route("/api/v1/billing/upgrades/return", methods=["GET", "POST"])
-async def premium_upgrade_return(
-    request: Request,
-    session: Session = Depends(get_db_session),
-):
+async def _premium_upgrade_return(request: Request, session: Session):
     """Handle Webpay Plus Sandbox return callback and verify before upgrading."""
     if not _enabled():
         raise HTTPException(status.HTTP_404_NOT_FOUND)
@@ -378,6 +383,16 @@ async def premium_upgrade_return(
         status_code=303,
         headers={"Cache-Control": "no-store"},
     )
+
+
+@router.get("/api/v1/billing/upgrades/return", operation_id="billing_premium_upgrade_return_get")
+async def premium_upgrade_return(request: Request, session: Session = Depends(get_db_session)):
+    return await _premium_upgrade_return(request, session)
+
+
+@router.post("/api/v1/billing/upgrades/return", operation_id="billing_premium_upgrade_return_post")
+async def premium_upgrade_return_post(request: Request, session: Session = Depends(get_db_session)):
+    return await _premium_upgrade_return(request, session)
 
 
 @router.get("/api/v1/billing/transactions")
