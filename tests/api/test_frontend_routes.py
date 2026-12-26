@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -28,8 +29,9 @@ def test_console_shell_remains_available_at_app_route():
     assert response.headers.get("cache-control") == "no-store, max-age=0"
     assert 'href="/" class="brand-badge"' in response.text
     assert 'aria-label="Ir a la página de inicio de SecureCode"' in response.text
-    assert "/static/css/app.css?v=20261222-print-report-fix" in response.text
-    assert "/static/js/app.js?v=20261222-finance-calcs" in response.text
+    assert "/static/css/app.css?v=__SECURECODE_STATIC_ASSET_VERSION__" not in response.text
+    assert re.search(r"/static/css/app\.css\?v=[0-9a-f]{12}", response.text)
+    assert re.search(r"/static/js/app\.js\?v=[0-9a-f]{12}", response.text)
     assert "Enterprise Trial" in response.text
     assert "enterpriseTrialActivateForm" in response.text
     assert "SecureCode" in response.text
@@ -130,8 +132,8 @@ def test_api_source_has_no_known_mojibake_markers():
 def test_console_shell_has_no_inline_scripts_and_uses_theme_bootstrap():
     html = Path("src/securecode/static/index.html").read_text(encoding="utf-8")
     assert '<script src="/static/js/theme-init.js"></script>' in html
-    assert '<script src="/static/js/app.js?v=20261222-finance-calcs"></script>' in html
-    assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=20261219-gh002-v3"></script>', "")
+    assert re.search(r'<script src="/static/js/app\.js\?v=__SECURECODE_STATIC_ASSET_VERSION__"></script>', html)
+    assert "<script>" not in html.replace('<script src="/static/js/theme-init.js"></script>', "").replace('<script src="/static/js/app.js?v=__SECURECODE_STATIC_ASSET_VERSION__"></script>', "")
     assert Path("src/securecode/static/js/theme-init.js").exists()
 
 
@@ -275,3 +277,16 @@ def test_console_routes_gh002_to_effective_v3_without_legacy_fallback():
     assert execution.count("authFetch(") == 1
     assert "PR y revisión obligatorios (v3)" in script
     assert "/api/v2/evaluations/gh-002" in client.get("/openapi.json").json()["paths"]
+
+
+def test_openapi_operation_ids_are_unique():
+    paths = client.get("/openapi.json").json()["paths"]
+    operations = [
+        entry
+        for path in paths.values()
+        for entry in path.values()
+        if isinstance(entry, dict) and "operationId" in entry
+    ]
+    operation_ids = [entry["operationId"] for entry in operations]
+    assert operation_ids
+    assert len(operation_ids) == len(set(operation_ids))

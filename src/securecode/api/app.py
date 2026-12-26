@@ -205,8 +205,19 @@ async def unhandled_exception_handler(request: Request, error: Exception) -> JSO
 
 # Montaje de archivos estaticos para la interfaz de usuario moderna
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+STATIC_ASSET_VERSION_TOKEN = "__SECURECODE_STATIC_ASSET_VERSION__"
 if STATIC_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+def _static_asset_version() -> str:
+    """Derive the console cache-buster from asset bytes so UI changes need no manual bump."""
+    digest = hashlib.sha256()
+    for relative_path in ("css/app.css", "js/app.js"):
+        asset = STATIC_DIR / relative_path
+        if asset.exists():
+            digest.update(asset.read_bytes())
+    return digest.hexdigest()[:12]
 
 @app.get("/", response_class=HTMLResponse)
 @app.get("/controles", response_class=HTMLResponse)
@@ -229,7 +240,8 @@ def serve_index():
     no_store_headers = {"Cache-Control": "no-store, max-age=0"}
     index_file = STATIC_DIR / "index.html"
     if index_file.exists():
-        return HTMLResponse(content=index_file.read_text(encoding="utf-8"), headers=no_store_headers)
+        shell = index_file.read_text(encoding="utf-8").replace(STATIC_ASSET_VERSION_TOKEN, _static_asset_version())
+        return HTMLResponse(content=shell, headers=no_store_headers)
     return HTMLResponse(
         content="<h1>SecureCode API</h1><p>Consulte /docs para OpenAPI.</p>", headers=no_store_headers
     )
